@@ -6,7 +6,7 @@
 [project]
 name = "thinkforge"
 version = "0.1.0"
-description = "运行在个人 Windows 上的 AI 阅读与内容创作工作台（本地 FastAPI 后端）"
+description = "运行在个人 Windows 上的 AI 思考收敛工具（本地 FastAPI 后端）"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

@@ -1,4 +1,4 @@
-# ThinkForge
+# 理清思路（ThinkForge）
 
 **把一句模糊的想法，打磨成一份可交付的成品。**
 
@@ -9,9 +9,9 @@
 ![Frontend tests](https://img.shields.io/badge/frontend_tests-170-2EA043)
 ![Status](https://img.shields.io/badge/status-v1.1-0B7285)
 
-ThinkForge 是一个运行在 Windows 单机上的 AI 阅读与内容创作工作台。
+理清思路（ThinkForge）是一个运行在 Windows 单机上的 AI 思考收敛工具。
 
-大多数 AI 写作工具从一句话直接跳到成品；ThinkForge 把中间那一步——**把需求问清楚**——做成可检查、可修改、可复现的流程：拷问式对话收敛需求 → 结构化方案 → 显式确认 → 逐章写作 → Word / HTML / PPT / PDF。
+大多数 AI 写作工具从一句话直接跳到成品；理清思路把中间那一步——**把需求问清楚**——做成可检查、可修改、可复现的流程：拷问式对话收敛需求 → 结构化方案 → 显式确认 → 逐章写作 → Word / Markdown。
 
 任务、对话、方案与章节落本地 SQLite，成品与原始资料落 `data/`。密钥存 Windows 凭据管理器，不写数据库。
 
@@ -126,7 +126,7 @@ npm run dev
 | --- | --- |
 | 运行环境 | Windows 10 / 11 · Python 3.12+ · Node.js 20+（仅构建前端） |
 | 后端框架 | FastAPI 0.115+ · Uvicorn 0.32+ · Pydantic 2.9+ · SQLite |
-| 流程编排 | LangGraph 1.2+：显式状态机、节点级持久化、重启恢复 |
+| 流程编排 | LangGraph 1.2+ 编排拷问循环（分析输入 → 生成前沿问题 → 落库）；方案显式确认作为闸门拦住填充与生成，轮次与消息落 SQLite，重启后按消息恢复进度 |
 | 模型接入 | `httpx` 0.27+ 直连 OpenAI 兼容接口；`keyring` 25.4+ 将密钥存 Windows 凭据管理器 |
 | 前端 | Vue 3.5 · TypeScript 5.6 · Vite 5.4 · Vue Router 4.4 · Element Plus 2.8 |
 | 文档解析 | python-docx · pypdf · python-pptx · trafilatura · markdown-it-py · charset-normalizer |
