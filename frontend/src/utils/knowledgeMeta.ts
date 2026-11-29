@@ -14,8 +14,53 @@
  * 这里是纯函数（无 IO、无组件依赖），由 `node --test tests/` 直接执行验证。
  */
 
-/** Element Plus 标签色调，与资料分析页保持一致。 */
+/** Element Plus 标签色调。 */
 export type IndexTagType = 'success' | 'warning' | 'danger' | 'info'
+
+/* ---------- 上传校验（与后端 security/uploads.py、retrieval/parsing.py 同口径） ---------- */
+
+/** 上传硬上限：与后端 50MB 同口径。 */
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+/** 知识库摄入支持的扩展名（工单 43 / ADR-0007 决策 5：只收 .md / .txt / .docx）。 */
+export const ALLOWED_SUFFIXES = ['.md', '.txt', '.docx']
+
+/** 校验上传文件；通过返回 null，否则返回可读中文原因。 */
+export function validateUploadFile(name: string, size: number): string | null {
+  const lower = name.toLowerCase()
+  const dot = lower.lastIndexOf('.')
+  const suffix = dot >= 0 ? lower.slice(dot) : ''
+  if (!ALLOWED_SUFFIXES.includes(suffix)) {
+    const shown = suffix ? `（${suffix}）` : '（无扩展名）'
+    return `不支持该格式${shown}。知识库仅支持 .md / .txt / .docx。`
+  }
+  if (size > MAX_UPLOAD_BYTES) {
+    return `文件超过 50 MB 上限（当前约 ${formatFileSize(size)}），请精简内容后重试。`
+  }
+  return null
+}
+
+/** 字节数 → 中文可读体积（B / KB / MB，保留一位小数）。 */
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+/** Element Plus 标签色调（解析状态语义）。 */
+export type ParseTagType = 'success' | 'danger' | 'warning' | 'info'
+
+/**
+ * parse_status → 标签。failed / unrecognized 的色调与「已解析」严格区分，
+ * 绝不让失败或未识别看起来像成功。未知值原样显示为中性标签。
+ */
+export function parseStatusTag(status: string): { label: string; type: ParseTagType } {
+  if (status === 'parsed') return { label: '已解析', type: 'success' }
+  if (status === 'failed') return { label: '解析失败', type: 'danger' }
+  if (status === 'unrecognized') return { label: '未识别', type: 'warning' }
+  return { label: status, type: 'info' }
+}
 
 /** 索引状态取值域，固定顺序（清单页筛选用）。 */
 export const INDEX_STATUS_ORDER = ['stored', 'indexing', 'failed'] as const

@@ -1,13 +1,11 @@
 /**
  * 工作台 v1 前端规格缺口补测（纯函数，零依赖）。
- * 覆盖：HTTP 状态码判定（ApiHttpError / isApiStatus）、最近资料行的三态与命名、
- *       任务级模型选择器的选项文案。
+ * 覆盖：HTTP 状态码判定（ApiHttpError / isApiStatus）、任务级模型选择器的选项文案。
  * 运行：`npm run test:unit`（node --test tests/）。
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ApiHttpError, BackendUnavailableError, isApiStatus } from '../src/api/client.ts'
-import { sourceDisplayName, sourceRowTag } from '../src/utils/analysisMeta.ts'
 import { providerOptionLabel } from '../src/utils/providerMeta.ts'
 
 /* ---------- ApiHttpError：消息格式保持不变 ---------- */
@@ -39,31 +37,6 @@ test('后端未启动 / 普通错误 / 非错误值都判不出状态码（不�
   assert.equal(isApiStatus('请求失败：404', 404), false)
   assert.equal(isApiStatus(undefined, 500), false)
   assert.equal(isApiStatus(null, 500), false)
-})
-
-/* ---------- 最近资料行：命名与三态绝不混淆 ---------- */
-
-test('sourceDisplayName：文件名优先，URL 取主机名，坏数据退回 ref', () => {
-  assert.equal(
-    sourceDisplayName({ kind: 'file', ref: 'uploads/9.md', meta: { original_name: '会议纪要.md' } }),
-    '会议纪要.md'
-  )
-  assert.equal(
-    sourceDisplayName({ kind: 'url', ref: 'https://example.com/a/b', meta: { url: 'https://www.example.com/a' } }),
-    'example.com'
-  )
-  assert.equal(sourceDisplayName({ kind: 'url', ref: 'not-a-url', meta: {} }), 'not-a-url')
-  assert.equal(sourceDisplayName({ kind: 'file', ref: '', meta: {} }), '未知资料')
-})
-
-test('sourceRowTag：parsed / failed / unrecognized 三种状态标签与色调各自不同', () => {
-  assert.deepEqual(sourceRowTag({ parse_status: 'parsed' }), { label: '已解析', type: 'success' })
-  assert.deepEqual(sourceRowTag({ parse_status: 'failed' }), { label: '解析失败', type: 'danger' })
-  assert.deepEqual(sourceRowTag({ parse_status: 'unrecognized' }), { label: '未识别', type: 'warning' })
-})
-
-test('sourceRowTag：没有解析记录时显示「未解析」，绝不冒充已解析', () => {
-  assert.deepEqual(sourceRowTag(null), { label: '未解析', type: 'info' })
 })
 
 /* ---------- 任务级模型选择器的选项文案 ---------- */

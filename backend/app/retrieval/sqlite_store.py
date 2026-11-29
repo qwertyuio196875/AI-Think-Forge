@@ -20,7 +20,6 @@ from pathlib import Path
 
 import numpy as np
 
-from app.db.analysis_repository import AnalysisRepository
 from app.db.embedding_repository import EmbeddingRepository
 from app.db.knowledge_repository import INDEX_STATUS_STORED, KnowledgeRepository
 from app.providers.embedding_client import EmbeddingDimensionError
@@ -41,7 +40,6 @@ class SqliteVectorStore:
         self._db_path = str(db_path)
         self._knowledge = KnowledgeRepository(self._db_path)
         self._embeddings = EmbeddingRepository(self._db_path)
-        self._analysis = AnalysisRepository(self._db_path)
 
     def search(self, query: VectorQuery, *, limit: int) -> StoreSearchResult:
         """取全部「已入库」资料的向量，算余弦，回前 `limit` 条候选。"""
@@ -66,7 +64,7 @@ class SqliteVectorStore:
                 skipped += 1
                 continue
 
-            chunks = {chunk["id"]: chunk for chunk in self._analysis.list_chunks(document["id"])}
+            chunks = {chunk["id"]: chunk for chunk in self._knowledge.list_chunks(document["id"])}
             name = _display_name(record["source"])
             for row in vectors:
                 if row["model_name"] != query.model_name or row["version"] != query.version:
@@ -136,7 +134,6 @@ class SqliteKeywordStore:
     def __init__(self, db_path: str | Path) -> None:
         self._db_path = str(db_path)
         self._knowledge = KnowledgeRepository(self._db_path)
-        self._analysis = AnalysisRepository(self._db_path)
 
     def search(self, query: str, *, limit: int) -> KeywordSearchResult:
         """按二元组匹配给所有分块打分，回前 `limit` 条候选。"""
@@ -153,7 +150,7 @@ class SqliteKeywordStore:
             if document is None or record["chunk_count"] <= 0:
                 continue
             name = _display_name(record["source"])
-            for chunk in self._analysis.list_chunks(document["id"]):
+            for chunk in self._knowledge.list_chunks(document["id"]):
                 score = keyword_coverage(query_tokens, bigram_tokens(chunk["text"]))
                 if score <= 0:
                     continue

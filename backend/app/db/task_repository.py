@@ -5,7 +5,7 @@
 
 TB-10 追加历史查询与任务状态机（术语「任务」：状态、对话、方案、成品持久保存，可中断后继续）：
 - 历史列表按分类 / 状态过滤、按 id 倒序（最近任务在前）分页，并带元信息行所需的对话条数与轮次数；
-- 导航徽标用的分计数（创作 / 分析 / 全部，均排除已删除任务）；
+- 导航徽标用的分计数（创作 / 全部，均排除已删除任务）；
 - 状态迁移：已完成 / 重新打开 / **软删除**（只置状态并留 `deleted_at`，不物理清库）。
 """
 
@@ -100,9 +100,6 @@ class TaskRepository:
 
         query = f"""
             SELECT t.id, t.kind, t.title, t.status, t.created_at, t.updated_at,
-                   (SELECT s.id FROM sources s
-                     WHERE s.task_id = t.id ORDER BY s.id DESC LIMIT 1)
-                       AS source_id,
                    (SELECT COUNT(*) FROM messages m WHERE m.task_id = t.id)
                        AS dialogue_messages,
                    (SELECT COUNT(DISTINCT m.round_no) FROM messages m
@@ -138,7 +135,10 @@ class TaskRepository:
         return int(row["total"])
 
     def counts_by_kind(self) -> dict[str, int]:
-        """导航徽标用的分计数：全部 / 创作 / 分析（均排除已删除任务）。"""
+        """导航徽标用的分计数：全部 / 创作（均排除已删除任务）。
+
+        旧库里遗留的 `analysis` 行仍计入 `all`，但没有对应的分计数键。
+        """
         with connect(self._db_path) as connection:
             rows = connection.execute(
                 """
@@ -147,7 +147,7 @@ class TaskRepository:
                 GROUP BY kind
                 """
             ).fetchall()
-        counts = {"all": 0, "creation": 0, "analysis": 0}
+        counts = {"all": 0, "creation": 0}
         for row in rows:
             counts[row["kind"]] = int(row["total"])
             counts["all"] += int(row["total"])

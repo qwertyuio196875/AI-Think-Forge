@@ -203,18 +203,3 @@ def test_reindex_marks_failure_when_original_file_missing(client: TestClient, da
     assert listed["index_status"] == "failed"
     assert listed["index_message"]
     assert listed["name"] == "文件会消失.docx"
-
-
-def test_analysis_sources_are_not_listed_in_knowledge(
-    analysis_client: TestClient, client: TestClient
-) -> None:
-    """资料分析来源不属于知识库：两边清单互不串味，也不可被知识库删除。"""
-    analysis_item = analysis_client.post(
-        "/api/analysis/sources",
-        files={"file": ("分析资料.docx", _docx(["资料分析的正文。"]), DOCX_MIME)},
-    )
-    assert analysis_item.status_code == 201, analysis_item.text
-    analysis_source_id = analysis_item.json()["source"]["id"]
-
-    assert client.get("/api/knowledge/sources").json()["total"] == 0
-    assert client.delete(f"/api/knowledge/sources/{analysis_source_id}").status_code == 404

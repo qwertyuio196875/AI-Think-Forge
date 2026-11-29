@@ -27,14 +27,12 @@ from app.providers.embedding_client import ConfiguredEmbeddingClient
 from app.providers.key_store import KeyringKeyStore
 from app.providers.openai_client import HttpModelClientFactory
 from app.providers.provider_backed_client import ProviderBackedModelClient
-from app.providers.tiered_client import TieredModelClient
-from app.providers.url_fetcher import HttpUrlFetcher
 
 
 class SPAStaticFiles(StaticFiles):
     """静态托管 + SPA history 路由回退。
 
-    前端使用 `createWebHistory`，像 `/analysis?source=1` 这样的深链在浏览器刷新
+    前端使用 `createWebHistory`，像 `/history` 这样的深链在浏览器刷新
     时必须仍返回 `index.html`，由 Vue Router 接管；`/api/**` 的未知路径仍返回
     JSON 404，`/assets/**` 或带扩展名的缺失文件仍返回 404，不能被前端入口吞掉。
     """
@@ -121,15 +119,6 @@ def create_app(
         app.state.key_store,
         app.state.model_client_factory,
     )
-    # 资料分析的总结流程按档位解析（turbo）；主流程仍走上面的默认 provider 客户端。
-    app.state.tiered_model_client = TieredModelClient(
-        ProviderRepository(app.state.db_path),
-        app.state.key_store,
-        app.state.model_client_factory,
-    )
-    # URL 抓取器（TB-9）：真实实现逐跳重新做 SSRF 校验、限超时 15s / 5MB / 3 次重定向。
-    # 测试经 `dependency_overrides[get_url_fetcher]` 注入替身（全程不联网）。
-    app.state.url_fetcher = HttpUrlFetcher()
     # 嵌入客户端（工单 20）：默认百炼 text-embedding-v4，配置走环境变量
     # （THINKFORGE_EMBEDDING_API_KEY / _BASE_URL / _MODEL）。**构造期不校验密钥**：
     # 没配嵌入模型时资料照样入库，只把索引状态记为「索引失败」，检索层据此降级。

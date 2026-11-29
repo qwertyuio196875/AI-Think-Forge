@@ -15,12 +15,6 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '主题创作' }
       },
       {
-        path: 'analysis',
-        name: 'analysis',
-        component: () => import('../views/AnalysisView.vue'),
-        meta: { title: '资料分析' }
-      },
-      {
         // 知识库（工单 19）：跨任务复用的长期资料，上传即入库。
         path: 'knowledge',
         name: 'knowledge',

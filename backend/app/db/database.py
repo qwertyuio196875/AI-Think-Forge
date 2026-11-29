@@ -38,9 +38,11 @@ SCHEMA = """
 -- 任务（规格 §4 + 术语「任务」）。状态机：in_progress（进行中）/ completed（已完成）
 -- / deleted（已删除）。删除是**软删除**（规格 US 27：一次误操作不毁掉本地数据）：
 -- 只把状态置为 deleted 并记录 deleted_at 留痕，**不物理清库**，对话 / 方案 / 待确认事项照旧留存。
+-- kind 只有 creation（ADR-0007 决策 3：资料分析链路移除）。库值不做迁移：
+-- 旧库里已存在的 `analysis` 行与其旧 CHECK 原样保留，新库一律用本约束。
 CREATE TABLE IF NOT EXISTS tasks (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind        TEXT NOT NULL CHECK (kind IN ('creation', 'analysis')),
+    kind        TEXT NOT NULL CHECK (kind IN ('creation')),
     title       TEXT,
     -- 任务级模型覆盖（US23）：为空表示沿用默认 provider；删除 provider 不影响已建任务。
     provider_id INTEGER,
@@ -219,15 +221,16 @@ CREATE TABLE IF NOT EXISTS templates (
     created_at TEXT NOT NULL
 );
 
--- 资料登记（规格 §4；工单 16）：一次资料分析的来源。
--- - kind：file（本地上传）/ url（TB-9；本单只落 file）；
--- - ref：文件类为 `data/` 下的相对路径（带唯一前缀），URL 类为原始地址；
+-- 资料登记（规格 §4；工单 16 / 19 / ADR-0005）：知识库的来源。
+-- - kind：file（本地上传）；网页来源随资料分析链路移除（ADR-0007 决策 3 / 5），
+--   旧库遗留的 `url` 行原样保留，知识库接口不再产生新行；
+-- - ref：`data/` 下的相对路径（带唯一前缀）；
 -- - meta_json：原始文件名 / 大小 / 扩展名等非结构化元信息；
--- - task_id：该来源所属的资料分析任务（任务状态与历史列表复用既有 `tasks`）；
---   **为空即知识库资料**（工单 19 / ADR-0005：复用本表族，不建平行表）；
+-- - task_id：历史资料分析任务挂载的来源（旧库遗留）；知识库资料的
+--   **task_id 为空**（ADR-0005：复用本表族，不建平行表），知识库接口
+--   只读写 `task_id IS NULL` 的行；
 -- - index_status / index_message / indexed_at：知识库资料的索引状态
 --   （stored 已入库 / indexing 索引中 / failed 索引失败）与失败原因。
---   分析管线的来源也带默认值，但知识库接口只读 `task_id IS NULL`，两边不串味。
 CREATE TABLE IF NOT EXISTS sources (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     kind          TEXT NOT NULL CHECK (kind IN ('file', 'url')),
@@ -244,16 +247,13 @@ CREATE TABLE IF NOT EXISTS sources (
 CREATE INDEX IF NOT EXISTS idx_sources_task ON sources (task_id, id);
 
 -- 文档（规格 §4；工单 16）：来源解析后的一份文档。
--- - path：文件类为 `data/` 下的相对路径（与 sources.ref 一致，便于白名单解析）；
---   URL 类（TB-9）为抓取重定向后的最终地址（不落盘，仅作文档的可回溯引用）；
---   `unrecognized_json` 的 locator 亦记录该最终地址；
+-- - path：`data/` 下的相对路径（与 sources.ref 一致，便于白名单解析）；
 -- - parse_status：pending / parsed / unrecognized / failed；
 --   失败与「未识别」都如实落库，**绝不用空字符串冒充解析成功**；
 -- - unrecognized_json / unrecognized_parts_json：未识别契约（一级输出字段）；
--- - parser：解析器标识（TB-8：pypdf / python-pptx / python-docx / plain-text），
---   让「这份内容出自哪个解析器」可回溯；
--- - heading_source：标题来源——DOCX 为内置样式（style）/ 启发式（heuristic）/ 无（none）；
---   PDF 无样式信息，只可能出现 heuristic / none；PPTX 取标题占位符，为 style / none。
+-- - parser：解析器标识（工单 43 起知识库摄入用检索侧解析：python-docx / plain-text /
+--   markdown），让「这份内容出自哪个解析器」可回溯；
+-- - heading_source：标题来源——DOCX 为内置样式（style）/ 启发式（heuristic）/ 无（none）。
 CREATE TABLE IF NOT EXISTS documents (
     id                      INTEGER PRIMARY KEY AUTOINCREMENT,
     source_id               INTEGER NOT NULL REFERENCES sources(id),
@@ -273,10 +273,10 @@ CREATE TABLE IF NOT EXISTS documents (
 
 CREATE INDEX IF NOT EXISTS idx_documents_source ON documents (source_id, id);
 
--- 文本分块（规格 §4；工单 16 / 19）：分析管线与知识库共用的分块，含位置 locator。
--- 注意：ADR-0005 起分块**同时**是知识库检索的粒度（`embeddings.chunk_id` 指向本表），
--- 分块参数只有一套（工单 43 起知识库摄入用 `retrieval/chunking.py`：1200 / 1800，
--- 按标题边界；口径与迁移前一致，金样见 fixtures/chunking-golden/）。
+-- 文本分块（规格 §4；工单 16 / 19）：知识库的分块，即检索粒度，含位置 locator。
+-- ADR-0005 起检索以分块为单位（`embeddings.chunk_id` 指向本表），分块参数只有一套
+-- （工单 43 起知识库摄入用 `retrieval/chunking.py`：1200 / 1800，按标题边界；
+-- 口径与迁移前一致，金样见 fixtures/chunking-golden/）。
 CREATE TABLE IF NOT EXISTS document_chunks (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     document_id  INTEGER NOT NULL REFERENCES documents(id),
@@ -286,28 +286,6 @@ CREATE TABLE IF NOT EXISTS document_chunks (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_document_chunks_seq ON document_chunks (document_id, seq);
-
--- 总结（规格 §4；工单 16）：资料分析的输出，含引用位置与实际所用档位。
--- - citations_json：来自哪些分块 / 位置（chunk_seq + locator + 摘录），供「总结与引用来源」；
--- - provider_kind / provider_used / model_used / provider_fallback：总结走 turbo 档的
---   实际证据；该档缺失时回退默认 provider 也如实记录（不静默）。
-CREATE TABLE IF NOT EXISTS summaries (
-    id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    source_id         INTEGER NOT NULL REFERENCES sources(id),
-    task_id           INTEGER REFERENCES tasks(id),
-    text              TEXT NOT NULL,
-    citations_json    TEXT NOT NULL DEFAULT '[]',
-    chunk_count       INTEGER NOT NULL DEFAULT 0,
-    truncated         INTEGER NOT NULL DEFAULT 0 CHECK (truncated IN (0, 1)),
-    provider_kind     TEXT,
-    provider_used     TEXT,
-    model_used        TEXT,
-    provider_fallback INTEGER NOT NULL DEFAULT 0 CHECK (provider_fallback IN (0, 1)),
-    provider_note     TEXT,
-    created_at        TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_summaries_source ON summaries (source_id, id);
 
 -- 嵌入（规格 §4；ADR-0005；工单 20 起写入）：分块粒度是检索单位，一行 = 一个分块的向量。
 -- - `vector_json` 是**固定格式**的紧凑 JSON 浮点数组（写入端 `embedding_repository.dump_vector`），
@@ -325,23 +303,6 @@ CREATE TABLE IF NOT EXISTS embeddings (
 );
 
 CREATE INDEX IF NOT EXISTS idx_embeddings_chunk ON embeddings (chunk_id);
-
--- 总结的 Word 交付记录（工单 16 / US16）：由「总结 + 引用」按模板生成，
--- 与方案成品（generations）分开记账——总结没有结构化方案，绝不伪造 plan。
--- - task_id：来源所属的资料分析任务（可空，兼容早期无任务来源）；
--- - template_used：本次实际所用模板（`templates/` 下的相对路径）；
--- - file_path：产物绝对路径（限定 `data/deliverables/` 白名单）。
-CREATE TABLE IF NOT EXISTS summary_deliverables (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    source_id     INTEGER NOT NULL REFERENCES sources(id),
-    task_id       INTEGER REFERENCES tasks(id),
-    file_path     TEXT NOT NULL,
-    template_used TEXT NOT NULL,
-    created_at    TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_summary_deliverables_source
-    ON summary_deliverables (source_id, id);
 
 -- 填充任务（规格 §4；工单 9 / ADR-0006）：一次「填充为正文」的尝试，一章一行正文存在
 -- `plan_sections`，这里只记**这次尝试**的整体进度与失败原因。

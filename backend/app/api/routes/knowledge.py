@@ -25,7 +25,6 @@ from typing import Annotated
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 
 from app.api.deps import (
-    AnalysisRepositoryDep,
     DataDirDep,
     EmbeddingClientDep,
     EmbeddingRepositoryDep,
@@ -66,7 +65,7 @@ from app.security.uploads import (
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
-# 上传子目录与资料分析共用 `data/uploads/`（同一个白名单，同一套清理口径）。
+# 上传文件统一存 `data/uploads/`（同一个白名单目录，同一套清理口径）。
 UPLOAD_SUBDIR = "uploads"
 
 
@@ -151,7 +150,6 @@ def _write_embeddings(
 def _persist_parsed(
     *,
     knowledge_repository: KnowledgeRepositoryDep,
-    analysis_repository: AnalysisRepositoryDep,
     embedding_client: EmbeddingClientDep,
     embedding_repository: EmbeddingRepositoryDep,
     source_id: int,
@@ -166,9 +164,9 @@ def _persist_parsed(
     headings = sum(1 for block in parsed.blocks if block.heading_level is not None)
     chunks = build_chunks(parsed.blocks, parsed.format)
 
-    existing = analysis_repository.get_document_for_source(source_id)
+    existing = knowledge_repository.get_document_for_source(source_id)
     if existing is None:
-        document = analysis_repository.create_document(
+        document = knowledge_repository.create_document(
             source_id,
             relative,
             parse_status="parsed",
@@ -180,7 +178,7 @@ def _persist_parsed(
             unrecognized_parts=unrecognized_parts(parsed),
         )
     else:
-        document = analysis_repository.update_document(
+        document = knowledge_repository.update_document(
             existing["id"],
             path=relative,
             parse_status="parsed",
@@ -204,7 +202,7 @@ def _persist_parsed(
     )
 
     # 以落库后的分块为准（id 与 text 都来自库里），避免内存对象与库不一致。
-    stored_chunks = analysis_repository.list_chunks(document["id"])
+    stored_chunks = knowledge_repository.list_chunks(document["id"])
     if stored_chunks:
         reason = _write_embeddings(
             embedding_client=embedding_client,
@@ -224,7 +222,6 @@ def _persist_parsed(
 def _persist_failure(
     *,
     knowledge_repository: KnowledgeRepositoryDep,
-    analysis_repository: AnalysisRepositoryDep,
     source_id: int,
     relative: str,
     message: str,
@@ -233,7 +230,7 @@ def _persist_failure(
     unrecognized: dict | None = None,
 ) -> dict:
     """解析 / 索引失败：文档如实落库，状态置「索引失败」，资料本身保留可读。"""
-    existing = analysis_repository.get_document_for_source(source_id)
+    existing = knowledge_repository.get_document_for_source(source_id)
     fields = {
         "path": relative,
         "parse_status": parse_status,
@@ -251,11 +248,11 @@ def _persist_failure(
         "unrecognized_parts": unrecognized_parts(parsed) if parsed is not None else [],
     }
     if existing is None:
-        analysis_repository.create_document(
+        knowledge_repository.create_document(
             source_id, relative, **{k: v for k, v in fields.items() if k != "path"}
         )
     else:
-        analysis_repository.update_document(existing["id"], **fields)
+        knowledge_repository.update_document(existing["id"], **fields)
 
     knowledge_repository.set_index_status(source_id, INDEX_STATUS_FAILED, message=message)
     return knowledge_repository.get_record(source_id)
@@ -268,7 +265,6 @@ def _persist_failure(
 )
 def upload_source(
     knowledge_repository: KnowledgeRepositoryDep,
-    analysis_repository: AnalysisRepositoryDep,
     embedding_client: EmbeddingClientDep,
     embedding_repository: EmbeddingRepositoryDep,
     data_dir: DataDirDep,
@@ -303,7 +299,6 @@ def upload_source(
     except ParseError as exc:
         record = _persist_failure(
             knowledge_repository=knowledge_repository,
-            analysis_repository=analysis_repository,
             source_id=source["id"],
             relative=relative,
             message=str(exc),
@@ -317,7 +312,6 @@ def upload_source(
             message += "（疑似扫描件 / 图片，未做 OCR）"
         record = _persist_failure(
             knowledge_repository=knowledge_repository,
-            analysis_repository=analysis_repository,
             source_id=source["id"],
             relative=relative,
             message=message,
@@ -330,7 +324,6 @@ def upload_source(
     try:
         record = _persist_parsed(
             knowledge_repository=knowledge_repository,
-            analysis_repository=analysis_repository,
             embedding_client=embedding_client,
             embedding_repository=embedding_repository,
             source_id=source["id"],
@@ -341,7 +334,6 @@ def upload_source(
         message = f"分块索引失败：{exc}"
         record = _persist_failure(
             knowledge_repository=knowledge_repository,
-            analysis_repository=analysis_repository,
             source_id=source["id"],
             relative=relative,
             message=message,
@@ -408,7 +400,6 @@ def delete_source(
 @router.post("/reindex", response_model=KnowledgeReindexResponse)
 def reindex(
     knowledge_repository: KnowledgeRepositoryDep,
-    analysis_repository: AnalysisRepositoryDep,
     embedding_client: EmbeddingClientDep,
     embedding_repository: EmbeddingRepositoryDep,
     data_dir: DataDirDep,
@@ -444,7 +435,6 @@ def reindex(
                 message = "未识别到可分析的文本，未建索引"
                 _persist_failure(
                     knowledge_repository=knowledge_repository,
-                    analysis_repository=analysis_repository,
                     source_id=source_id,
                     relative=source["ref"],
                     message=message,
@@ -463,7 +453,6 @@ def reindex(
                 continue
             record = _persist_parsed(
                 knowledge_repository=knowledge_repository,
-                analysis_repository=analysis_repository,
                 embedding_client=embedding_client,
                 embedding_repository=embedding_repository,
                 source_id=source_id,

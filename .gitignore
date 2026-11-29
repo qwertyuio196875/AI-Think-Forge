@@ -17,6 +17,7 @@ dist/
 # 工具与本地环境
 .openchamber/
 .slim/
+.mimosa/
 .env
 *.local
 
