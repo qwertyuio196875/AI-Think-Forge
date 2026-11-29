@@ -81,10 +81,6 @@ function generation(overrides: Partial<GenerationResponse> = {}): GenerationResp
     missing_styles: [],
     headings: 3,
     integrity_ok: true,
-    theme_used: null,
-    inlined_fonts: [],
-    cjk_fallback: false,
-    slides: 0,
     ...overrides
   }
 }
