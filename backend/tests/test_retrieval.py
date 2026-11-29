@@ -33,6 +33,7 @@ from app.retrieval import (
 )
 
 MD_MIME = "text/markdown"
+TXT_MIME = "text/plain"
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 # 与全库都无关的查询：夹具 README 里点名的「如何给猫剪指甲」。
@@ -57,6 +58,16 @@ def _upload_md(client: TestClient, name: str, text: str) -> dict:
     response = client.post(
         "/api/knowledge/sources",
         files={"file": (name, text.encode("utf-8"), MD_MIME)},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _upload_txt(client: TestClient, name: str, text: str) -> dict:
+    """上传一份 TXT 资料：验证纯文本的段落定位与检索引用。"""
+    response = client.post(
+        "/api/knowledge/sources",
+        files={"file": (name, text.encode("utf-8"), TXT_MIME)},
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -155,6 +166,26 @@ def test_docx_hit_uses_paragraph_locator(
     assert hit.format == "docx"
     # 段落定位平铺在命中上（引用卡片不必自己解析 locator）；
     # 原始 locator 里装的是块级 {start, end}，起点那一份才是段落号。
+    assert hit.paragraph is not None and hit.paragraph >= 1
+    assert hit.locator_label == f"第 {hit.paragraph} 段"
+
+
+def test_txt_hit_uses_paragraph_locator(
+    retrieval_client: TestClient, db_path, embedding_client: FakeEmbeddingClient
+) -> None:
+    """TXT 命中沿用解析器写下的段落定位：格式 txt、段落号非空、标签形如「第 N 段」。"""
+    _upload_txt(
+        retrieval_client,
+        "纯文本说明.txt",
+        PARAGRAPH + "\n\n另一段只用来把分块撑开，内容与查询无关。\n",
+    )
+
+    result = _service(db_path, embedding_client).retrieve(PARAGRAPH)
+
+    assert result.status is RetrievalStatus.ok
+    hit = result.hits[0]
+    assert hit.format == "txt"
+    assert hit.name == "纯文本说明.txt"
     assert hit.paragraph is not None and hit.paragraph >= 1
     assert hit.locator_label == f"第 {hit.paragraph} 段"
 

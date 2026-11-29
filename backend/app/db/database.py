@@ -275,7 +275,8 @@ CREATE INDEX IF NOT EXISTS idx_documents_source ON documents (source_id, id);
 
 -- 文本分块（规格 §4；工单 16 / 19）：分析管线与知识库共用的分块，含位置 locator。
 -- 注意：ADR-0005 起分块**同时**是知识库检索的粒度（`embeddings.chunk_id` 指向本表），
--- 分块参数只有一套（`analysis/chunking.py`：1200 / 1800，按标题边界），不另造分块器。
+-- 分块参数只有一套（工单 43 起知识库摄入用 `retrieval/chunking.py`：1200 / 1800，
+-- 按标题边界；口径与迁移前一致，金样见 fixtures/chunking-golden/）。
 CREATE TABLE IF NOT EXISTS document_chunks (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     document_id  INTEGER NOT NULL REFERENCES documents(id),

@@ -120,10 +120,11 @@ def test_delete_removes_source_and_its_chunks(client: TestClient, db_path) -> No
     assert _count_rows(db_path, "sources") == 0
 
 
-def test_chunks_follow_analysis_pipeline_parameters(client: TestClient, db_path) -> None:
-    """分块参数复用分析管线同一套（目标 1200 / 上限 1800），不另造分块器。
+def test_chunks_follow_retrieval_pipeline_parameters(client: TestClient, db_path) -> None:
+    """分块参数沿用检索侧自己的管线（目标 1200 / 上限 1800），边界与迁移前一致。
 
-    证据看库里的分块：每块不超过 1800 字符，长资料确实被切成多块。
+    证据看库里的分块：每块不超过 1800 字符，长资料确实被切成多块；
+    逐字边界一致性由 `test_ingestion_golden.py` 的金样钉住。
     """
     long_paragraph = "这是一段用于验证分块参数的中文内容。" * 40
     item = _upload(client, "长资料.docx", _docx([long_paragraph, long_paragraph]))["item"]
@@ -136,6 +137,20 @@ def test_chunks_follow_analysis_pipeline_parameters(client: TestClient, db_path)
         ).fetchall()
     assert [row["text"] for row in rows]
     assert all(len(row["text"]) <= 1800 for row in rows)
+
+
+def test_upload_rejects_formats_outside_md_txt_docx(client: TestClient) -> None:
+    """知识库只收 MD / TXT / DOCX（ADR-0007 决策 5）：其他格式明确拒绝并提示支持格式。"""
+    response = client.post(
+        "/api/knowledge/sources",
+        files={"file": ("说明.pdf", b"%PDF-1.4 fake bytes for rejection", "application/pdf")},
+    )
+
+    assert response.status_code == 400, response.text
+    detail = response.json()["detail"]
+    assert "只接受" in detail
+    assert "DOCX / MD / TXT" in detail
+    assert "说明.pdf" in detail
 
 
 def test_list_is_newest_first_and_paginates(client: TestClient) -> None:
