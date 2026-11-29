@@ -172,9 +172,7 @@ def _parse_markdown(
         if index in consumed:
             continue
 
-        locator = _markdown_locator(
-            token.map, block_index, format_name, locator_extra
-        )
+        locator = _markdown_locator(token.map, block_index, format_name, locator_extra)
         if token.type == "heading_open":
             inline = tokens[index + 1] if index + 1 < len(tokens) else None
             if inline is not None and inline.type == "inline":
@@ -359,9 +357,7 @@ def primary_unrecognized(parsed: ParsedDocument) -> dict | None:
     if parsed.blocks:
         return None
 
-    reason = parsed.empty_reason or (
-        "no_text_layer" if parsed.images else "empty_document"
-    )
+    reason = parsed.empty_reason or ("no_text_layer" if parsed.images else "empty_document")
     return {
         "unrecognized": True,
         "reason": reason,

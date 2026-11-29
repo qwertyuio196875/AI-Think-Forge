@@ -69,9 +69,7 @@ def build_chunks(blocks: list[ParsedBlock], file_format: str) -> list[Chunk]:
             flush()
             for piece_index, piece in enumerate(_split_long_text(text), start=1):
                 locator = {**block.locator, "part": piece_index}
-                chunks.append(
-                    Chunk(seq=len(chunks) + 1, text=piece, locator=locator)
-                )
+                chunks.append(Chunk(seq=len(chunks) + 1, text=piece, locator=locator))
             continue
 
         if buffered_chars and buffered_chars + len(text) > CHUNK_TARGET_CHARS:

@@ -27,7 +27,9 @@ GOLDEN_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "chunking-golden
 
 # 依赖守卫的扫描面：检索侧全包 + 知识库摄入路由。
 RETRIEVAL_SOURCES = sorted((Path(__file__).resolve().parents[1] / "app" / "retrieval").glob("*.py"))
-KNOWLEDGE_ROUTE_SOURCE = Path(__file__).resolve().parents[1] / "app" / "api" / "routes" / "knowledge.py"
+KNOWLEDGE_ROUTE_SOURCE = (
+    Path(__file__).resolve().parents[1] / "app" / "api" / "routes" / "knowledge.py"
+)
 
 
 def _golden() -> dict:
@@ -56,7 +58,10 @@ def _imports_analysis(source: Path) -> bool:
     tree = ast.parse(source.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            if any(alias.name == "app.analysis" or alias.name.startswith("app.analysis.") for alias in node.names):
+            if any(
+                alias.name == "app.analysis" or alias.name.startswith("app.analysis.")
+                for alias in node.names
+            ):
                 return True
         elif isinstance(node, ast.ImportFrom):
             module = node.module or ""
@@ -65,7 +70,9 @@ def _imports_analysis(source: Path) -> bool:
     return False
 
 
-@pytest.mark.parametrize("source", RETRIEVAL_SOURCES + [KNOWLEDGE_ROUTE_SOURCE], ids=lambda path: path.name)
+@pytest.mark.parametrize(
+    "source", RETRIEVAL_SOURCES + [KNOWLEDGE_ROUTE_SOURCE], ids=lambda path: path.name
+)
 def test_retrieval_side_does_not_import_analysis_module(source: Path) -> None:
     """检索侧与知识库摄入路由不再依赖资料分析模块的解析与分块实现。"""
     assert not _imports_analysis(source), f"{source.name} 仍从 app.analysis 导入"
