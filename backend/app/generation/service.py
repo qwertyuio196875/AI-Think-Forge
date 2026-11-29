@@ -7,49 +7,33 @@
 拷问流程定稿（这是「未经确认的推测绝不变成成品」的另一面）。**填充**（把大纲扩写成正文）
 会调模型，但那是 `app.fill` 模块的职责，与这里的渲染是两条独立的路径（ADR-0006 决策一）。
 
-两轨（ADR-0003）：
-- Word：模板机制（`app.generation.word` / `templates`）；
-- 单文件 HTML 演示：主题族（`app.generation.deck` / `themes`），资源全内联、无网络引用。
+两轨（ADR-0007 决策 2：演示文稿链路切除，只保留两种成品）：
+- Word：模板机制（`app.generation.word` / `templates`）——模板是 Word 导出的**内部依赖**，
+  用户不再自备模板，一律用内置最小默认模板；
+- Markdown 大纲：方案正文原样落成 `.md`，不走模板、不调模型。
 
 **两种输入**（规格 §2「/generations 的行为不因填充而改变，只是新增一种输入」）：
 - 方案原文 → **大纲导出**（`generations.source = outline`）；
-- 已填充的章节正文 → **正文成品**（`generations.source = body`）。
+- 已填充的章节正文 → **正文成品**（`generations.source = body`，仅 Word 一轨）。
 两者共用同一条「先确认产物合格再落库」的纪律，只是源文本与来源标记不同。
 """
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 
 from app import config
 from app.db.generation_repository import SOURCE_BODY, GenerationRepository
-from app.db.page_plan_repository import PagePlanRepository
-from app.db.plan_section_repository import PlanSectionRepository
-from app.db.template_repository import TemplateRepository
-from app.generation.deck import (
-    build_html_deck,
-    build_html_deck_from_slides,
-    verify_html_deliverable,
-)
-from app.generation.page_deck import slides_for_page_plan
-from app.generation.pdfs import PdfRenderer, render_pdf, verify_pdf_deliverable
-from app.generation.pptx import assemble_pptx, verify_pptx_deliverable
-from app.generation.screenshots import SlideRenderer, screenshot_slides
-from app.generation.templates import resolve_template
-from app.generation.themes import DeckTheme
+from app.generation.plan_document import heading_count, parse_plan_blocks
+from app.generation.templates import BUILTIN_TEMPLATE_REL, ensure_builtin_template
 from app.generation.word import build_word_deliverable, verify_word_deliverable
 
 FORMAT_DOCX = "docx"
-FORMAT_HTML = "html"
-FORMAT_PPTX = "pptx"
-FORMAT_PDF = "pdf"
+FORMAT_MARKDOWN = "markdown"
 
-# 单文件 HTML 演示所用「主题模板」在生成记录里的标识前缀（`generations.template_used`）。
-# 术语（GLOSSARY）**模板**：样式文件；HTML 一轨的样式载体就是主题，故沿用同一列记录，
-# 加前缀与模板目录里的 `.docx` 相对路径区分开（语义不混淆，且不改表结构）。
-DECK_TEMPLATE_PREFIX = "deck-theme:"
+# Markdown 大纲不走模板：成品记录里的固定字面量（`generations.template_used`）。
+MARKDOWN_NO_TEMPLATE = "plain-text"
 
 # 正文成品文件名前缀。与「大纲导出」的 `outline-` 前缀对称，一眼能分清哪份是成品。
 BODY_FILE_PREFIX = "body-"
@@ -60,39 +44,27 @@ BODY_FILE_PREFIX = "body-"
 OUTLINE_FILE_PREFIX = "outline-"
 
 
-def deck_template_name(theme_id: str) -> str:
-    """生成记录里「本次实际所用主题」的取值。"""
-    return f"{DECK_TEMPLATE_PREFIX}{theme_id}"
-
-
 def generate_word_deliverable(
     *,
     task_id: int,
     plan: dict,
-    requested_template: str | None,
     data_dir: str | Path,
     templates_dir: str | Path,
-    template_repository: TemplateRepository,
     generation_repository: GenerationRepository,
 ) -> dict:
     """生成一份 Word 成品并记录；返回记录 + 产物元数据。
 
-    `requested_template` 是**任务级临时覆盖**：只影响本次生成（写进
-    `generations.template_used`），不改写 `templates` 表的全局默认。
+    模板一律用内置最小默认模板（ADR-0007 决策 8：模板管理已切除，模板解析是
+    Word 导出的内部依赖，用户不再自备模板）。
     """
-    default_record = template_repository.get_default(FORMAT_DOCX)
-    resolved = resolve_template(
-        templates_dir,
-        requested=requested_template,
-        default_name=default_record["name"] if default_record else None,
-    )
+    template_path = ensure_builtin_template(templates_dir)
 
     output_dir = Path(data_dir) / config.DELIVERABLES_SUBDIR / str(task_id)
     output_path = _unique_output_path(
         output_dir, plan["id"], suffix=".docx", prefix=OUTLINE_FILE_PREFIX
     )
 
-    build = build_word_deliverable(plan["content_md"], resolved.path, output_path)
+    build = build_word_deliverable(plan["content_md"], template_path, output_path)
     try:
         verify_word_deliverable(build)
     except Exception:
@@ -105,7 +77,7 @@ def generate_word_deliverable(
         plan_id=plan["id"],
         format=FORMAT_DOCX,
         file_path=str(output_path),
-        template_used=resolved.template_used,
+        template_used=BUILTIN_TEMPLATE_REL,
     )
 
     return {
@@ -122,10 +94,8 @@ def generate_body_word_deliverable(
     task_id: int,
     plan: dict,
     body_md: str,
-    requested_template: str | None,
     data_dir: str | Path,
     templates_dir: str | Path,
-    template_repository: TemplateRepository,
     generation_repository: GenerationRepository,
 ) -> dict:
     """由**已填充的章节正文**生成一份 Word 成品并记录（工单 10）。
@@ -136,19 +106,14 @@ def generate_body_word_deliverable(
     `body_md` 由 `app.fill.document.compose_body_markdown` 组装（章标题由系统给），
     本函数只负责渲染与记录，不关心正文从哪来。
     """
-    default_record = template_repository.get_default(FORMAT_DOCX)
-    resolved = resolve_template(
-        templates_dir,
-        requested=requested_template,
-        default_name=default_record["name"] if default_record else None,
-    )
+    template_path = ensure_builtin_template(templates_dir)
 
     output_dir = Path(data_dir) / config.DELIVERABLES_SUBDIR / str(task_id)
     output_path = _unique_output_path(
         output_dir, plan["id"], suffix=".docx", prefix=BODY_FILE_PREFIX
     )
 
-    build = build_word_deliverable(body_md, resolved.path, output_path)
+    build = build_word_deliverable(body_md, template_path, output_path)
     try:
         verify_word_deliverable(build)
     except Exception:
@@ -161,7 +126,7 @@ def generate_body_word_deliverable(
         plan_id=plan["id"],
         format=FORMAT_DOCX,
         file_path=str(output_path),
-        template_used=resolved.template_used,
+        template_used=BUILTIN_TEMPLATE_REL,
         source=SOURCE_BODY,
     )
 
@@ -174,285 +139,69 @@ def generate_body_word_deliverable(
     }
 
 
-def generate_html_deliverable(
+def generate_markdown_deliverable(
     *,
     task_id: int,
     plan: dict,
-    task_title: str,
-    theme: DeckTheme,
     data_dir: str | Path,
     generation_repository: GenerationRepository,
-    section_repository: PlanSectionRepository | None = None,
-    page_plan_repository: PagePlanRepository | None = None,
 ) -> dict:
-    """生成一份**单文件 HTML 演示**并记录；返回记录 + 产物元数据。
+    """生成一份 **Markdown 大纲**并记录；返回记录 + 产物元数据。
 
-    与 Word 一轨同一条纪律：渲染 → 完整性检查（无外部网络引用 + 结构可解析）→ 通过才落库。
-    未通过则丢弃产物、不写记录（规格 US 22），绝不交付半成品。
-
-    **页数控制（工单 27）**：有页面规划的走「规划 → 幻灯片」主体路径，页数等于规划页数；
-    没有规划时才退回 `build_html_deck`（按 H1/H2 自动切页）——ADR-0004 明确兜底路径
-    只在规划缺失时使用，不是主体。
+    大纲导出 = 跳过填充，把方案正文**原样**写成 `.md`：不调模型、不走模板，
+    文件名带 `outline-` 前缀（工单 18）。完整性检查 = 回读产物与源文本逐字比对，
+    不一致即丢弃产物、不落库（与 Word 一轨同一条「先确认合格再落库」纪律）。
     """
     output_dir = Path(data_dir) / config.DELIVERABLES_SUBDIR / str(task_id)
     output_path = _unique_output_path(
-        output_dir, plan["id"], suffix=".html", prefix=OUTLINE_FILE_PREFIX
+        output_dir, plan["id"], suffix=".md", prefix=OUTLINE_FILE_PREFIX
     )
 
-    build = _build_deck_for_plan(
-        task_id=task_id,
-        plan=plan,
-        task_title=task_title,
-        theme=theme,
-        output_path=output_path,
-        section_repository=section_repository,
-        page_plan_repository=page_plan_repository,
-    )
+    content_md = plan["content_md"]
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    # 先写临时文件再原子替换：中途失败不会留下半成品被当成成品文件。
+    # `newline=""` 禁用换行翻译：落盘字节与方案正文逐字一致（回读比对才可作完整性检查）。
+    temp_path = output_path.with_name(output_path.name + ".part")
+    temp_path.write_text(content_md, encoding="utf-8", newline="")
+    temp_path.replace(output_path)
+
     try:
-        verify_html_deliverable(build)
+        verify_markdown_deliverable(output_path, content_md)
     except Exception:
-        # 含外部引用 / 结构损坏：丢弃产物，绝不交付、绝不落库。
+        # 回读不符：丢弃产物，绝不交付、绝不落库（规格 US 22）。
         output_path.unlink(missing_ok=True)
         raise
 
     record = generation_repository.create(
         task_id=task_id,
         plan_id=plan["id"],
-        format=FORMAT_HTML,
+        format=FORMAT_MARKDOWN,
         file_path=str(output_path),
-        template_used=deck_template_name(theme.id),
+        template_used=MARKDOWN_NO_TEMPLATE,
     )
 
     return {
         **record,
+        "headings": heading_count(parse_plan_blocks(content_md)),
         "integrity_ok": True,
-        "theme_used": theme.id,
-        "inlined_fonts": list(build.inlined_fonts),
-        "cjk_fallback": True,
-        "slides": build.slide_count,
-        "external_resources": list(build.external_resources),
-        "network_resources_declared": list(theme.network_resources),
-        "presenter_mode": "in-page-overlay",
     }
 
 
-def _build_deck_for_plan(
-    *,
-    task_id: int,
-    plan: dict,
-    task_title: str,
-    theme: DeckTheme,
-    output_path: Path,
-    section_repository: PlanSectionRepository | None,
-    page_plan_repository: PagePlanRepository | None,
-):
-    """渲染 HTML deck：有页面规划走主体路径，否则退回按标题切页的兜底路径。
+def verify_markdown_deliverable(output_path: Path, content_md: str) -> None:
+    """**回读产物**做完整性检查：落盘内容必须与源文本逐字一致。
 
-    兜底路径（`build_html_deck`）保留原样：规划缺失时仍能导出可用的 deck，只是页数
-    不受用户控制。一旦有规划，页数就严格由规划决定（工单 27 验收 ①）。
-    """
-    if section_repository is not None and page_plan_repository is not None:
-        page_plan = page_plan_repository.latest_for_task(task_id)
-        if page_plan is not None:
-            pages = _decode_pages(page_plan["pages_json"])
-            sections = section_repository.list_for_plan(int(page_plan["plan_id"]))
-            slides = slides_for_page_plan(
-                pages=pages,
-                sections=sections,
-                task_title=task_title,
-                plan_title=task_title,
-            )
-            return build_html_deck_from_slides(
-                slides=slides,
-                task_title=task_title,
-                plan_md=plan["content_md"],
-                theme=theme,
-                output_path=output_path,
-            )
-
-    return build_html_deck(
-        plan_md=plan["content_md"],
-        task_title=task_title,
-        theme=theme,
-        output_path=output_path,
-    )
-
-
-def generate_pptx_deliverable(
-    *,
-    task_id: int,
-    task_title: str,
-    theme: DeckTheme,
-    data_dir: str | Path,
-    generation_repository: GenerationRepository,
-    section_repository: PlanSectionRepository,
-    page_plan_repository: PagePlanRepository,
-    renderer: SlideRenderer,
-) -> dict:
-    """生成一份**截图版 PPT**（HTML deck → 逐页截图 → 装配 pptx）并记录。
-
-    与 Word / HTML 同一条纪律：**先确认产物合格，再落库**；任何失败丢弃产物、不落库、
-    磁盘上不留 pptx（规格 US 22 + issue #29 验收）。
-
-    三步走（issue #29 验收 + ADR-0004）：
-    1. 取最新页面规划（`page_plans.latest_for_task`）——没有规划 = 没有「章节 → 页列表」，
-       截图版 PPT 无从谈起，明确报错（不落库、不产文件）；
-    2. 页面规划 + 已填章节 → 渲染 HTML deck → 逐页截图（`renderer`，注入点）；
-    3. 截图序列 → 装配 pptx → 回读校验（页数 = 规划页数 + 结尾页、每页一张满幅图）。
-       校验通过才 `create(format="pptx", source=body, page_plan_id=...)`。
-
-    `renderer` 是依赖注入点：生产传 `PlaywrightScreenshotRenderer()`（真实截图），测试
-    **绝不启动浏览器**（注入产真实 PNG 的假实现）。
-    """
-    page_plan = page_plan_repository.latest_for_task(task_id)
-    if page_plan is None:
-        raise ValueError("该任务还没有页面规划：截图版 PPT 需要先按目标页数规划（#25）")
-    page_plan_id = int(page_plan["id"])
-    plan_id = int(page_plan["plan_id"])
-    pages = _decode_pages(page_plan["pages_json"])
-
-    sections = section_repository.list_for_plan(plan_id)
-    slides = slides_for_page_plan(
-        pages=pages,
-        sections=sections,
-        task_title=task_title,
-        plan_title=task_title,
-    )
-
-    output_dir = Path(data_dir) / config.DELIVERABLES_SUBDIR / str(task_id)
-    html_path = output_dir / f".pptx-stage-{page_plan_id}.html"
-    build = build_html_deck_from_slides(
-        slides=slides,
-        task_title=task_title,
-        plan_md="",
-        theme=theme,
-        output_path=html_path,
-    )
-    output_path = _unique_output_path(
-        output_dir, page_plan_id, suffix=".pptx", prefix=BODY_FILE_PREFIX
-    )
-
-    # 截图 → 装配 → 校验，任一失败即丢弃，磁盘不留 pptx（issue #29 验收 ③）。
-    try:
-        pngs = screenshot_slides(build=build, output_dir=output_dir, renderer=renderer)
-        assemble_pptx(pngs, output_path)
-        verify_pptx_deliverable(output_path, expected_slides=len(slides))
-    except Exception:
-        output_path.unlink(missing_ok=True)
-        html_path.unlink(missing_ok=True)
-        raise
-
-    output_path = Path(str(output_path))
-    record = generation_repository.create(
-        task_id=task_id,
-        plan_id=plan_id,
-        format=FORMAT_PPTX,
-        file_path=str(output_path),
-        template_used=deck_template_name(theme.id),
-        source=SOURCE_BODY,
-        page_plan_id=page_plan_id,
-    )
-
-    return {
-        **record,
-        "integrity_ok": True,
-        "theme_used": theme.id,
-        "slides": len(slides),
-        "page_plan_id": page_plan_id,
-    }
-
-
-def generate_pdf_deliverable(
-    *,
-    task_id: int,
-    task_title: str,
-    theme: DeckTheme,
-    data_dir: str | Path,
-    generation_repository: GenerationRepository,
-    section_repository: PlanSectionRepository,
-    page_plan_repository: PagePlanRepository,
-    renderer: PdfRenderer,
-) -> dict:
-    """生成一份**可选 PDF**（同一份 HTML deck 直接打印）并记录。
-
-    与 `generate_pptx_deliverable` **同源同版式**：同一份页面规划、同一份 deck，只是导出
-    方式不同（PDF 打印而非逐页截图装配）。因此两者页数与版式天然一致（issue #31 验收 ①）。
-
-    纪律与既有各轨相同：**先确认产物合格，再落库**；打印失败 / 页数不符一律丢弃产物、
-    不落库、磁盘不留 `.pdf`（验收 ②）。PDF 是**独立格式**，不参与也不阻塞 HTML / PPTX
-    的生成路径（验收 ③）。
-    """
-    page_plan = page_plan_repository.latest_for_task(task_id)
-    if page_plan is None:
-        raise ValueError("该任务还没有页面规划：PDF 需要先按目标页数规划（#25）")
-    page_plan_id = int(page_plan["id"])
-    plan_id = int(page_plan["plan_id"])
-    pages = _decode_pages(page_plan["pages_json"])
-
-    sections = section_repository.list_for_plan(plan_id)
-    slides = slides_for_page_plan(
-        pages=pages,
-        sections=sections,
-        task_title=task_title,
-        plan_title=task_title,
-    )
-
-    output_dir = Path(data_dir) / config.DELIVERABLES_SUBDIR / str(task_id)
-    html_path = output_dir / f".pdf-stage-{page_plan_id}.html"
-    build = build_html_deck_from_slides(
-        slides=slides,
-        task_title=task_title,
-        plan_md="",
-        theme=theme,
-        output_path=html_path,
-    )
-    output_path = _unique_output_path(
-        output_dir, page_plan_id, suffix=".pdf", prefix=BODY_FILE_PREFIX
-    )
-
-    # 打印 → 回读校验，任一失败即丢弃，磁盘不留 pdf（issue #31 验收 ②）。
-    try:
-        render_pdf(build=build, output_path=output_path, renderer=renderer)
-        verify_pdf_deliverable(output_path, expected_pages=len(slides))
-    except Exception:
-        output_path.unlink(missing_ok=True)
-        html_path.unlink(missing_ok=True)
-        raise
-
-    record = generation_repository.create(
-        task_id=task_id,
-        plan_id=plan_id,
-        format=FORMAT_PDF,
-        file_path=str(output_path),
-        template_used=deck_template_name(theme.id),
-        source=SOURCE_BODY,
-        page_plan_id=page_plan_id,
-    )
-
-    return {
-        **record,
-        "integrity_ok": True,
-        "theme_used": theme.id,
-        "slides": len(slides),
-        "page_plan_id": page_plan_id,
-    }
-
-
-def _decode_pages(pages_json: str) -> list[dict]:
-    """把 `page_plans.pages_json` 反序列化成页列表；损坏则抛明确错误。
-
-    与 `pageplan.service.decode_page_plan` 的区别是**失败语义**：那边把脏数据静默退回
-    空清单（列表展示可以容忍缺页），这边是成品生成的输入，脏规划必须明确报错而不是
-    静默产出一份页数不对的成品。因此这里不复用那个宽容版本，但共用模块顶部的 json。
+    按字节回读（不做换行翻译），保证「磁盘上的文件」本身与方案正文一致。
     """
     try:
-        pages = json.loads(pages_json)
-    except (json.JSONDecodeError, TypeError) as exc:
-        raise ValueError(f"页面规划 `pages_json` 无法解析：{exc}") from exc
-    if not isinstance(pages, list):
-        # 业务闸门（路由捕获 ValueError → 409「尚未规划」），不能用 TypeError。
-        raise ValueError("页面规划 `pages_json` 必须是页列表")  # noqa: TRY004
-    return pages
+        written = output_path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise DeliverableIntegrityError(f"产物无法读回：{exc}") from exc
+    if written != content_md:
+        raise DeliverableIntegrityError("产物内容与方案正文不一致，已丢弃")
+
+
+class DeliverableIntegrityError(Exception):
+    """产物完整性检查未通过：结构损坏 / 内容不符，不交付。"""
 
 
 def _unique_output_path(

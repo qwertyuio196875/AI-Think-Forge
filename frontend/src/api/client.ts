@@ -448,8 +448,8 @@ export function confirmPlan(taskId: number): Promise<Plan> {
 /**
  * 请求生成成品：POST /api/tasks/{id}/generations。
  * 服务端硬闸门：无方案 / 未确认 / 有未处置待确认事项 → 409；
- * Word：模板缺失 / 非 .docx → 400；HTML：未知主题 → 400（不静默退回默认）；
- * 完整性检查未过（HTML 含外部网络引用亦 500）→ 500 且产物已丢弃。通过后 201 + 记录 + 产物元数据。
+ * 格式只收 `docx` 与 `markdown`（ADR-0007 决策 2：演示文稿 / PDF 已切除），
+ * 其它取值 → 422；完整性检查未过 → 500 且产物已丢弃。通过后 201 + 记录 + 产物元数据。
  */
 export function generateDeliverable(
   taskId: number,
@@ -458,24 +458,20 @@ export function generateDeliverable(
   return request<GenerationResponse>(`/tasks/${taskId}/generations`, {
     method: 'POST',
     body: JSON.stringify({
-      format: req.format ?? 'docx',
-      template: req.template && req.template.length > 0 ? req.template : null,
-      theme: req.theme && req.theme.length > 0 ? req.theme : null
+      format: req.format ?? 'docx'
     })
   })
 }
 
 /* ============================================================
-   成品（generation）/ 模板（template）TB-5 · 单文件 HTML 演示 TB-6
-   权威来源：backend/app/models/generation.py、routes/{generations,templates,deck,deliverables}.py
-   术语：成品 / 单文件 HTML / 模板 / 默认模板 / 临时覆盖（临时选择不改变全局默认）。
+   成品（generation）TB-5 · ADR-0007 收口
+   权威来源：backend/app/models/generation.py、routes/{generations,deliverables}.py
+   术语：成品 / 大纲导出（outline- 前缀）/ 正文成品（body- 前缀）。
+   模板管理 / 页面规划 / 演示主题已随 ADR-0007 切除。
    ============================================================ */
 
-/**
- * 成品格式（工单 29/30/31：Word / 单文件 HTML / 截图版 PPT / 可选 PDF）。
- * 后三者同源（ADR-0004）：HTML 与截图版 PPT、PDF 都由同一份 deck 导出；Word 走模板。
- */
-export type GenerationFormat = 'docx' | 'html' | 'pptx' | 'pdf'
+/** 成品格式（ADR-0007 决策 2：Word 与 Markdown 大纲）。 */
+export type GenerationFormat = 'docx' | 'markdown'
 
 /** 生成记录（GET 列表项的字段集）。 */
 export interface Generation {
@@ -488,21 +484,13 @@ export interface Generation {
   created_at: string
 }
 
-/** 生成结果：记录 + 产物元数据（Word 与 HTML 两轨共用，另一轨取默认值）。 */
+/** 生成结果：记录 + 产物元数据（Word 与 Markdown 两轨共用，另一轨取默认值）。 */
 export interface GenerationResponse extends Generation {
   // Word 轨
   template_style_applied: boolean
   missing_styles: string[]
   headings: number
   integrity_ok: boolean
-  // HTML 轨（TB-6）
-  theme_used: string | null
-  inlined_fonts: string[]
-  cjk_fallback: boolean
-  slides: number
-  external_resources: string[]
-  network_resources_declared: string[]
-  presenter_mode: string | null
 }
 
 /** 某任务的成品列表。 */
@@ -511,34 +499,9 @@ export interface GenerationListResponse {
   total: number
 }
 
-/** 生成请求：格式 + Word 任务级临时覆盖模板 + HTML 演示主题（后两者都不改全局默认）。 */
+/** 生成请求：格式（缺省 `docx`）。模板 / 主题参数已随 ADR-0007 切除。 */
 export interface GenerationRequest {
   format?: GenerationFormat
-  template?: string | null
-  theme?: string | null
-}
-
-/** 模板条目：名称 / 格式 / 是否全局默认 / 是否内置 / 可用 / 已登记 / 文件已缺失。 */
-export interface Template {
-  name: string
-  format: string
-  is_default: boolean
-  builtin: boolean
-  usable: boolean
-  registered: boolean
-  missing: boolean
-}
-
-/** 模板清单。 */
-export interface TemplateListResponse {
-  items: Template[]
-  total: number
-}
-
-/** 登记 / 设默认结果：模板条目 + 该格式当前生效的全局默认名。 */
-export interface TemplateRegisterResponse {
-  template: Template
-  default_template: string | null
 }
 
 /** 某任务的成品记录列表：GET /api/tasks/{id}/generations。 */
@@ -546,161 +509,9 @@ export function listGenerations(taskId: number): Promise<GenerationListResponse>
   return request<GenerationListResponse>(`/tasks/${taskId}/generations`)
 }
 
-/* ============================================================
-   页面规划（工单 25/26）：做 PPT 前定页数、预览归属、增删单页
-   权威来源：backend/app/models/page_plan.py、routes/pageplans.py
-   ============================================================ */
-
-/** 规划里的一页。 */
-export interface PlannedPage {
-  index: number
-  kind: 'cover' | 'content' | 'end'
-  title: string
-  chapter_seqs: number[]
-}
-
-/** 一次页面规划的结果（POST 创建 / GET 读取 / 增删页都返回它）。 */
-export interface PagePlanResponse {
-  page_plan_id: number
-  task_id: number
-  plan_id: number
-  target_pages: number
-  actual_pages: number
-  pages: PlannedPage[]
-}
-
-/** 生成页面规划：POST /api/tasks/{id}/page-plans（页数 3–60，区间外 422）。 */
-export function createPagePlan(taskId: number, targetPages: number): Promise<PagePlanResponse> {
-  return request<PagePlanResponse>(`/tasks/${taskId}/page-plans`, {
-    method: 'POST',
-    body: JSON.stringify({ target_pages: targetPages })
-  })
-}
-
-/** 读取某次规划：GET /api/tasks/{id}/page-plans/{planId}。 */
-export function getPagePlan(taskId: number, planId: number): Promise<PagePlanResponse> {
-  return request<PagePlanResponse>(`/tasks/${taskId}/page-plans/${planId}`)
-}
-
-/** 读取最近一次规划：GET /api/tasks/{id}/page-plans/latest（没有则 404）。 */
-export function getLatestPagePlan(taskId: number): Promise<PagePlanResponse> {
-  return request<PagePlanResponse>(`/tasks/${taskId}/page-plans/latest`)
-}
-
-/**
- * 在规划里加一页：POST /api/tasks/{id}/page-plans/{planId}/pages。
- *
- * `afterIndex` 是**1 起的真实页码（含封面）**，表示「在这一页之后插入」——后端按
- * 封面前/后与正文页复制拆分处理。返回**另存的新规划**（旧规划不动）。
- */
-export function addPlanPage(
-  taskId: number,
-  planId: number,
-  afterIndex: number
-): Promise<PagePlanResponse> {
-  return request<PagePlanResponse>(`/tasks/${taskId}/page-plans/${planId}/pages`, {
-    method: 'POST',
-    body: JSON.stringify({ after_index: afterIndex })
-  })
-}
-
-/** 删一页：DELETE /api/tasks/{id}/page-plans/{planId}/pages/{atIndex}（另存新规划）。 */
-export function deletePlanPage(
-  taskId: number,
-  planId: number,
-  atIndex: number
-): Promise<PagePlanResponse> {
-  return request<PagePlanResponse>(
-    `/tasks/${taskId}/page-plans/${planId}/pages/${atIndex}`,
-    { method: 'DELETE' }
-  )
-}
-
-/** 模板清单：GET /api/templates（以模板目录实际情况为准）。 */
-export function getTemplates(): Promise<TemplateListResponse> {
-  return request<TemplateListResponse>('/templates')
-}
-
-/** 登记模板：POST /api/templates（只接受已放入 templates/ 的 .docx；非 .docx → 400）。 */
-export function registerTemplate(
-  name: string,
-  isDefault = false
-): Promise<TemplateRegisterResponse> {
-  return request<TemplateRegisterResponse>('/templates', {
-    method: 'POST',
-    body: JSON.stringify({ name, is_default: isDefault })
-  })
-}
-
-/** 设为全局默认模板：PUT /api/templates/{name}/default（同格式至多一个默认）。 */
-export function setDefaultTemplate(name: string): Promise<TemplateRegisterResponse> {
-  return request<TemplateRegisterResponse>(
-    `/templates/${encodeURIComponent(name)}/default`,
-    { method: 'PUT' }
-  )
-}
-
-/** 演示主题调色板（键与后端 `theme_catalog()` 一致：bg / fg / accent / line / muted）。 */
-export interface DeckPalette {
-  bg: string
-  fg: string
-  accent: string
-  line: string
-  muted: string
-  [key: string]: string
-}
-
-/** 演示主题条目（GET /api/deck-themes，与生成入口同一份事实；前端不硬编码色板）。 */
-export interface DeckTheme {
-  id: string
-  name: string
-  palette: DeckPalette
-  fonts: string[]
-  cjk_fallback: boolean
-  derived_from: string
-  license: string
-  network_resources: string[]
-}
-
-/** 主题族清单。 */
-export interface DeckThemeListResponse {
-  items: DeckTheme[]
-  total: number
-  cjk_fallback: boolean
-}
-
-/** 演示主题族清单：GET /api/deck-themes。 */
-export function getDeckThemes(): Promise<DeckThemeListResponse> {
-  return request<DeckThemeListResponse>('/deck-themes')
-}
-
-/** HTML 演示的全局默认主题（GET/PUT /api/settings/deck-theme）。 */
-export interface DeckThemeSettings {
-  /** 当前生效的全局默认主题 id。 */
-  theme: string
-  /** 后端认可的主题 id 清单（按内建顺序）。 */
-  available: string[]
-}
-
-/** 读取 HTML 演示的全局默认主题。 */
-export function getDeckThemeDefault(): Promise<DeckThemeSettings> {
-  return request<DeckThemeSettings>('/settings/deck-theme')
-}
-
-/**
- * 写入 HTML 演示的全局默认主题：PUT /api/settings/deck-theme。
- * 未知主题 400（后端不写入任何值，也不静默退回默认）。
- */
-export function setDeckThemeDefault(theme: string): Promise<DeckThemeSettings> {
-  return request<DeckThemeSettings>('/settings/deck-theme', {
-    method: 'PUT',
-    body: JSON.stringify({ theme })
-  })
-}
-
 /* ---------- 成品投递（GET /api/deliverables/{id}）----------
    浏览器 http 页无法加载 file://，产物由后端按 generation id 投递：
-   HTML=inline（可应用内预览），Word=attachment（下载）。缺失 / 越界一律 404。 */
+   Word 与 Markdown 大纲一律按附件下载。缺失 / 越界一律 404。 */
 
 /** 按 id 取产物原始响应（用于下载）；非 2xx 不解析 JSON，交由调用方按 status 处理。 */
 export async function fetchDeliverable(generationId: number): Promise<Response> {
@@ -711,14 +522,6 @@ export async function fetchDeliverable(generationId: number): Promise<Response> 
     throw new BackendUnavailableError()
   }
   return response
-}
-
-/** 按 id 取产物文本（HTML 预览用）；404 / 不可用 → DeliverableUnavailableError。 */
-export async function fetchDeliverableHtml(generationId: number): Promise<string> {
-  const response = await fetchDeliverable(generationId)
-  if (response.status === 404) throw new DeliverableUnavailableError()
-  if (!response.ok) throw new Error(`读取产物失败：${response.status}`)
-  return await response.text()
 }
 
 /** 产物投递端点不可用 / 文件缺失（404）时抛出，供前端如实降级。 */
@@ -1329,19 +1132,7 @@ export default {
   confirmPlan,
   generateDeliverable,
   listGenerations,
-  createPagePlan,
-  getPagePlan,
-  getLatestPagePlan,
-  addPlanPage,
-  deletePlanPage,
-  getTemplates,
-  registerTemplate,
-  setDefaultTemplate,
-  getDeckThemes,
-  getDeckThemeDefault,
-  setDeckThemeDefault,
   fetchDeliverable,
-  fetchDeliverableHtml,
   downloadDeliverable,
   revisePlan,
   listRevisions,

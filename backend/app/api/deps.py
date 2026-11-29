@@ -2,6 +2,8 @@
 
 业务依赖（任务仓库、模型配置仓库、密钥库、模型客户端、嵌入客户端）
 集中在此声明，测试用 `app.dependency_overrides[<函数>]` 替换即可注入替身。
+ADR-0007（工单 #45）：页面规划 / 模板登记仓库与 PPT 截图 / PDF 打印渲染器
+随对应功能切除，不再提供这些依赖。
 """
 
 from __future__ import annotations
@@ -16,16 +18,11 @@ from app.db.generation_repository import GenerationRepository
 from app.db.knowledge_repository import KnowledgeRepository
 from app.db.message_repository import MessageRepository
 from app.db.open_item_repository import OpenItemRepository
-from app.db.page_plan_repository import PagePlanRepository
 from app.db.plan_repository import PlanRepository
 from app.db.plan_revision_repository import PlanRevisionRepository
 from app.db.plan_section_repository import PlanSectionRepository
 from app.db.provider_repository import ProviderRepository
-from app.db.settings_repository import SettingsRepository
 from app.db.task_repository import TaskRepository
-from app.db.template_repository import TemplateRepository
-from app.generation.pdfs import PdfRenderer
-from app.generation.screenshots import SlideRenderer
 from app.providers.embedding_client import EmbeddingClient
 from app.providers.key_store import KeyStore
 from app.providers.model_client import ModelClient, ProviderModelClientFactory
@@ -43,7 +40,7 @@ def get_data_dir(request: Request) -> str:
 
 
 def get_templates_dir(request: Request) -> str:
-    """当前应用的模板目录（用户模板 + 内置默认模板，`templates/` 白名单）。"""
+    """当前应用的模板目录（内置默认模板落盘位置，`templates/` 白名单）。"""
     return request.app.state.templates_dir
 
 
@@ -89,11 +86,6 @@ def get_generation_repository(db_path: str = Depends(get_db_path)) -> Generation
     return GenerationRepository(db_path)
 
 
-def get_template_repository(db_path: str = Depends(get_db_path)) -> TemplateRepository:
-    """模板登记仓库依赖（名称 / 格式 / 是否全局默认）。"""
-    return TemplateRepository(db_path)
-
-
 def get_knowledge_repository(db_path: str = Depends(get_db_path)) -> KnowledgeRepository:
     """知识库仓库依赖（来源 / 文档 / 分块三表的唯一读写入口，只认不隶属任务的资料）。"""
     return KnowledgeRepository(db_path)
@@ -104,19 +96,9 @@ def get_embedding_repository(db_path: str = Depends(get_db_path)) -> EmbeddingRe
     return EmbeddingRepository(db_path)
 
 
-def get_settings_repository(db_path: str = Depends(get_db_path)) -> SettingsRepository:
-    """应用设置仓库依赖（key-value）。"""
-    return SettingsRepository(db_path)
-
-
 def get_fill_task_repository(db_path: str = Depends(get_db_path)) -> FillTaskRepository:
     """填充任务记录仓库依赖（`fill_tasks` 表的唯一写入入口）。"""
     return FillTaskRepository(db_path)
-
-
-def get_page_plan_repository(db_path: str = Depends(get_db_path)) -> PagePlanRepository:
-    """页面规划仓库依赖（`page_plans` 表的唯一写入入口）。"""
-    return PagePlanRepository(db_path)
 
 
 def get_key_store(request: Request) -> KeyStore:
@@ -141,24 +123,6 @@ def get_embedding_client(request: Request) -> EmbeddingClient:
     **绝不让普通测试真的调外部嵌入服务**。
     """
     return request.app.state.embedding_client
-
-
-def get_pptx_renderer(request: Request) -> SlideRenderer:
-    """PPT 截图渲染器依赖（fake 注入点 4，工单 29）。
-
-    生产默认是 `app.state.pptx_renderer`（Playwright + Chromium）；测试注入**产真实
-    PNG 的假实现**，任何用例都不打开 Chromium（Playwright 不加载）。
-    """
-    return request.app.state.pptx_renderer
-
-
-def get_pdf_renderer(request: Request) -> PdfRenderer:
-    """PDF 打印渲染器依赖（fake 注入点 5，工单 31）。
-
-    与截图渲染器对称：生产默认是 `app.state.pdf_renderer`（Playwright 打印 deck），
-    测试注入**写真实可读 PDF 的假实现**，任何用例都不打开 Chromium。
-    """
-    return request.app.state.pdf_renderer
 
 
 def get_retrieval_service(
@@ -195,19 +159,12 @@ GenerationRepositoryDep = Annotated[
     GenerationRepository, Depends(get_generation_repository)
 ]
 FillTaskRepositoryDep = Annotated[FillTaskRepository, Depends(get_fill_task_repository)]
-PagePlanRepositoryDep = Annotated[
-    PagePlanRepository, Depends(get_page_plan_repository)
-]
-TemplateRepositoryDep = Annotated[TemplateRepository, Depends(get_template_repository)]
 KnowledgeRepositoryDep = Annotated[KnowledgeRepository, Depends(get_knowledge_repository)]
 EmbeddingRepositoryDep = Annotated[EmbeddingRepository, Depends(get_embedding_repository)]
-SettingsRepositoryDep = Annotated[SettingsRepository, Depends(get_settings_repository)]
 DataDirDep = Annotated[str, Depends(get_data_dir)]
 TemplatesDirDep = Annotated[str, Depends(get_templates_dir)]
 KeyStoreDep = Annotated[KeyStore, Depends(get_key_store)]
 ModelClientDep = Annotated[ModelClient, Depends(get_model_client)]
 ModelClientFactoryDep = Annotated[ProviderModelClientFactory, Depends(get_model_client_factory)]
 EmbeddingClientDep = Annotated[EmbeddingClient, Depends(get_embedding_client)]
-PptxRendererDep = Annotated[SlideRenderer, Depends(get_pptx_renderer)]
-PdfRendererDep = Annotated[PdfRenderer, Depends(get_pdf_renderer)]
 RetrievalServiceDep = Annotated[RetrievalService, Depends(get_retrieval_service)]

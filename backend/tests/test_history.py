@@ -432,9 +432,9 @@ def test_deletion_impact_counts_existing_deliverable_files(
             "INSERT INTO generations (task_id, plan_id, format, file_path, template_used, "
             "created_at) VALUES (?, ?, ?, ?, ?, ?)",
             [
-                (task_id, 1, "docx", "data/deliverables/a.docx", "corp.docx",
-                 "2026-10-19T00:00:00+00:00"),
-                (task_id, 1, "html", "data/deliverables/a.html", "odeck",
+                (task_id, 1, "docx", "data/deliverables/a.docx",
+                 "_builtin/minimal-default.docx", "2026-10-19T00:00:00+00:00"),
+                (task_id, 1, "markdown", "data/deliverables/a.md", "plain-text",
                  "2026-10-19T00:00:00+00:00"),
             ],
         )

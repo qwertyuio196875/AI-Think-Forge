@@ -11,6 +11,7 @@ import logging
 
 import httpx
 import pytest
+from fakes import fake_key
 
 from app.providers.embedding_client import (
     DEFAULT_BASE_URL,
@@ -21,7 +22,6 @@ from app.providers.embedding_client import (
     OpenAICompatibleEmbeddingClient,
     embeddings_url,
 )
-from fakes import fake_key
 
 BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 

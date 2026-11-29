@@ -1,11 +1,14 @@
-"""API 路由聚合：全部挂在 `/api` 前缀下。"""
+"""API 路由聚合：全部挂在 `/api` 前缀下。
+
+ADR-0007（工单 #45）：演示文稿（deck / pageplans）与模板管理（templates）、
+演示主题设置（settings）路由已切除。
+"""
 
 from __future__ import annotations
 
 from fastapi import APIRouter
 
 from app.api.routes import (
-    deck,
     deliverables,
     fill,
     generations,
@@ -13,12 +16,9 @@ from app.api.routes import (
     health,
     history,
     knowledge,
-    pageplans,
     providers,
     sections,
-    settings,
     tasks,
-    templates,
 )
 
 api_router = APIRouter()
@@ -30,9 +30,5 @@ api_router.include_router(grilling.router)
 api_router.include_router(knowledge.router)
 api_router.include_router(generations.router)
 api_router.include_router(deliverables.router)
-api_router.include_router(templates.router)
-api_router.include_router(deck.router)
 api_router.include_router(sections.router)
 api_router.include_router(fill.router)
-api_router.include_router(pageplans.router)
-api_router.include_router(settings.router)

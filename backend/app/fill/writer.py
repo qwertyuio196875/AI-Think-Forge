@@ -21,7 +21,6 @@ from fastapi import HTTPException, status
 from app.db.fill_task_repository import FillTaskRepository
 from app.db.generation_repository import GenerationRepository
 from app.db.plan_section_repository import PlanSectionRepository
-from app.db.template_repository import TemplateRepository
 from app.fill.citations import render_citations_block, serialize_references
 from app.fill.document import compose_body_markdown
 from app.fill.prompts import render_section_messages
@@ -148,7 +147,6 @@ def write_section(
     model_name: str | None,
     section_repository: PlanSectionRepository,
     fill_repository: FillTaskRepository,
-    template_repository: TemplateRepository,
     generation_repository: GenerationRepository,
     data_dir: str,
     templates_dir: str,
@@ -260,10 +258,8 @@ def write_section(
         task_id=task_id,
         plan=plan,
         body_md=body_md_document,
-        requested_template=None,
         data_dir=data_dir,
         templates_dir=templates_dir,
-        template_repository=template_repository,
         generation_repository=generation_repository,
     )
 

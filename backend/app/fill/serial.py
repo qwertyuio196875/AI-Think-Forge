@@ -25,7 +25,6 @@ from fastapi import HTTPException, status
 from app.db.fill_task_repository import FillTaskRepository
 from app.db.generation_repository import GenerationRepository
 from app.db.plan_section_repository import PlanSectionRepository
-from app.db.template_repository import TemplateRepository
 from app.fill.deviation import measure, pick_regeneration_target, remaining_length
 from app.fill.document import compose_body_markdown
 from app.fill.history import build_history, summarize_section
@@ -47,7 +46,6 @@ def run_serial_fill(
     model_name: str | None,
     section_repository: PlanSectionRepository,
     fill_repository: FillTaskRepository,
-    template_repository: TemplateRepository,
     generation_repository: GenerationRepository,
     data_dir: str,
     templates_dir: str,
@@ -111,7 +109,6 @@ def run_serial_fill(
                 model_name=model_name,
                 section_repository=section_repository,
                 fill_repository=fill_repository,
-                template_repository=template_repository,
                 generation_repository=generation_repository,
                 data_dir=data_dir,
                 templates_dir=templates_dir,
@@ -159,7 +156,6 @@ def run_serial_fill(
             model_client=model_client,
             model_name=model_name,
             section_repository=section_repository,
-            template_repository=template_repository,
             generation_repository=generation_repository,
             data_dir=data_dir,
             templates_dir=templates_dir,
@@ -172,10 +168,8 @@ def run_serial_fill(
         task_id=task_id,
         plan=plan,
         body_md=compose_body_markdown(refreshed),
-        requested_template=None,
         data_dir=data_dir,
         templates_dir=templates_dir,
-        template_repository=template_repository,
         generation_repository=generation_repository,
     )
 
@@ -203,7 +197,6 @@ def _correct_deviation(
     model_client,
     model_name: str | None,
     section_repository: PlanSectionRepository,
-    template_repository: TemplateRepository,
     generation_repository: GenerationRepository,
     data_dir: str,
     templates_dir: str,

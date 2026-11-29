@@ -12,10 +12,10 @@ from typing import Any
 
 import httpx
 import pytest
+from fakes import fake_key
 
 from app.providers.model_client import ModelCallError, ModelClient, ModelClientConfig
 from app.providers.openai_client import HttpModelClientFactory, OpenAICompatibleClient
-from fakes import fake_key
 
 
 def _make_client(handler, **overrides: Any) -> OpenAICompatibleClient:

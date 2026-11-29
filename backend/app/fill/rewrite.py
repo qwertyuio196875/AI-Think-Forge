@@ -19,7 +19,6 @@ from fastapi import HTTPException, status
 
 from app.db.generation_repository import GenerationRepository
 from app.db.plan_section_repository import PlanSectionRepository
-from app.db.template_repository import TemplateRepository
 from app.fill.citations import render_citations_block, serialize_references
 from app.fill.document import compose_body_markdown
 from app.fill.prompts import render_section_messages
@@ -42,7 +41,6 @@ def rewrite_section(
     model_client,
     model_name: str | None,
     section_repository: PlanSectionRepository,
-    template_repository: TemplateRepository,
     generation_repository: GenerationRepository,
     data_dir: str,
     templates_dir: str,
@@ -112,10 +110,8 @@ def rewrite_section(
         task_id=task_id,
         plan=plan,
         body_md=compose_body_markdown(refreshed),
-        requested_template=None,
         data_dir=data_dir,
         templates_dir=templates_dir,
-        template_repository=template_repository,
         generation_repository=generation_repository,
     )
 
