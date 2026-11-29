@@ -13,7 +13,7 @@
 
 大多数 AI 写作工具从一句话直接跳到成品；理清思路把中间那一步——**把需求问清楚**——做成可检查、可修改、可复现的流程：拷问式对话收敛需求 → 结构化方案 → 显式确认 → 逐章写作 → Word / Markdown。
 
-任务、对话、方案与章节落本地 SQLite，成品与原始资料落 `data/`。密钥存 Windows 凭据管理器，不写数据库。
+任务、对话、方案与章节落本地 SQLite，成品与原始资料落 `data/`。模型配置只有一份（OpenAI 兼容），密钥存系统凭据管理器或 `.env`，不写数据库。
 
 > 唯一的外发通道是模型与嵌入调用：提示词和待索引文本会发送给所配置的服务商。除此之外不联网。
 
@@ -70,7 +70,7 @@ flowchart LR
 | 操作系统 | Windows 10 / 11 |
 | Python | 3.12+ |
 | Node.js | 20+（仅构建前端需要） |
-| 模型服务 | 任意 OpenAI 兼容服务；默认 DeepSeek，嵌入默认百炼 `text-embedding-v4` |
+| 模型服务 | 任意 OpenAI 兼容服务，全应用共用一份配置；嵌入默认百炼 `text-embedding-v4` |
 
 ### 安装
 
@@ -116,7 +116,13 @@ npm run dev
 
 ### 配置模型
 
-打开「设置」，填写服务商的 API Key，点「连接测试」。密钥只写入 Windows 凭据管理器；连接测试会区分鉴权失败、限流、网络错误等情形，不会把失败伪装成成功。
+全应用只有一份 OpenAI 兼容配置：Base URL、API 密钥、对话模型、嵌入模型四项，每个字段按「`.env` → 设置页保存值 → 空」的顺序读取；`.env` 提供的字段在界面上标为只读。
+
+```powershell
+Copy-Item .env.example .env   # 可选：不想用 .env 就直接在设置页填写
+```
+
+打开「设置」填四项，点「连接测试」——测试用的是当前输入框里的值，未保存也能先验证。连接测试会区分鉴权失败、限流、网络错误等情形，返回可读中文提示，不会把失败伪装成成功。密钥只写入 Windows 凭据管理器（凭据管理器不可用时会明确报错，提示改用 `.env`）；界面、SQLite、日志都不出现明文 Key。
 
 ## 技术栈
 
@@ -127,7 +133,7 @@ npm run dev
 | 运行环境 | Windows 10 / 11 · Python 3.12+ · Node.js 20+（仅构建前端） |
 | 后端框架 | FastAPI 0.115+ · Uvicorn 0.32+ · Pydantic 2.9+ · SQLite |
 | 流程编排 | LangGraph 1.2+ 编排拷问循环（分析输入 → 生成前沿问题 → 落库）；方案显式确认作为闸门拦住填充与生成，轮次与消息落 SQLite，重启后按消息恢复进度 |
-| 模型接入 | `httpx` 0.27+ 直连 OpenAI 兼容接口；`keyring` 25.4+ 将密钥存 Windows 凭据管理器 |
+| 模型接入 | `httpx` 0.27+ 直连 OpenAI 兼容接口；`keyring` 25.4+ 将密钥存系统凭据管理器 |
 | 前端 | Vue 3.5 · TypeScript 5.6 · Vite 5.4 · Vue Router 4.4 · Element Plus 2.8 |
 | 文档解析 | python-docx · pypdf · python-pptx · trafilatura · markdown-it-py · charset-normalizer |
 | 内容生成 | python-docx（Word）· 单文件 HTML deck · Playwright 1.44+ 与 Chromium（逐页截图）· python-pptx（PPTX 组装） |
@@ -148,12 +154,12 @@ backend/
     pageplan/     # 页面规划：章节 → 页
     retrieval/    # 知识库索引、向量检索与关键词降级
     generation/   # Word / HTML deck / 截图版 PPTX / PDF
-    providers/    # 模型配置、凭据、连接测试
+    providers/    # OpenAI 兼容客户端、单配置密钥与连接错误分类
     db/ · models/ · security/
-  tests/          # 666 项，进程内 HTTP + fake 注入
+  tests/          # 431 项，进程内 HTTP + fake 注入
 frontend/
   src/{views,components,api,utils}
-  tests/          # 170 项纯函数测试
+  tests/          # 116 项纯函数测试
 docs/
   adr/            # 架构决策记录 0001–0006
   agents/         # issue 跟踪、分诊标签、领域文档约定

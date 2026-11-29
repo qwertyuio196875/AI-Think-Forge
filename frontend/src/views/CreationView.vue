@@ -555,22 +555,6 @@
             <el-icon><Promotion /></el-icon>
           </button>
         </div>
-
-        <div class="composer-opts">
-          <ModelSelect
-            v-if="!isChat"
-            v-model="ideaProviderId"
-            label="模型"
-            default-label="跟随默认模型"
-          />
-          <ModelSelect
-            v-else
-            :model-value="chatProviderId"
-            label="本任务模型"
-            default-label="跟随默认模型"
-            @update:model-value="saveChatProvider"
-          />
-        </div>
       </div>
     </footer>
 
@@ -634,7 +618,6 @@ import {
   revisePlan,
   startGrillingTask,
   submitAnswers,
-  updateTaskModel,
   type Dialogue,
   type FrontierRound,
   type OpenItem,
@@ -659,7 +642,6 @@ import { formatDateTime, statusDotClass, statusLabel } from '../utils/taskMeta'
 import { awaitingLabel, awaitingResumeHint } from '../utils/resumeMeta'
 import GenerationPanel from '../components/GenerationPanel.vue'
 import FillPanel from '../components/FillPanel.vue'
-import ModelSelect from '../components/ModelSelect.vue'
 import SectionFillCard from '../components/SectionFillCard.vue'
 import SectionListCard from '../components/SectionListCard.vue'
 
@@ -695,11 +677,6 @@ const expandedIds = ref<number[]>([])
 
 const idea = ref('')
 const starting = ref(false)
-/** 发起创作时选定的任务级模型覆盖：null = 跟随默认档位（拷问 / 方案 / 修订都按它解析）。 */
-const ideaProviderId = ref<number | null>(null)
-/** 聊天态的任务级模型覆盖：与 `activeTask.provider_id` 同步，改这里只影响本任务。 */
-const chatProviderId = ref<number | null>(null)
-const savingChatProvider = ref(false)
 const drafts = ref<string[]>([])
 const skippedQ = ref<number[]>([])
 const ideaRef = ref<HTMLTextAreaElement | null>(null)
@@ -820,15 +797,6 @@ const resumeHint = computed(() => {
   }
   return awaitingResumeHint(awaiting.value)
 })
-
-// 打开 / 切回任务时，用后端已保存的覆盖值回填；保存成功后也用响应同步。
-watch(
-  activeTask,
-  (task) => {
-    chatProviderId.value = task?.provider_id ?? null
-  },
-  { immediate: true }
-)
 
 type ChipType = 'primary' | 'success' | 'info' | 'warning'
 const statusChip = computed<{ label: string; type: ChipType; dot: string } | null>(() => {
@@ -954,7 +922,7 @@ async function startIdea(): Promise<void> {
   if (!text || starting.value) return
   starting.value = true
   try {
-    const res = await startGrillingTask(text, ideaProviderId.value)
+    const res = await startGrillingTask(text)
     const d: Dialogue = {
       task_id: res.task.id,
       seed_input: text,
@@ -978,31 +946,6 @@ async function startIdea(): Promise<void> {
     ElMessage.error(describeFlowError(err, '发起'))
   } finally {
     starting.value = false
-  }
-}
-
-/**
- * 聊天态切换本任务模型（US23）。
- *
- * pin 的 provider 被删除后，这里仍可选「跟随默认模型」把覆盖清空，避免任务永久 502；
- * 保存失败回退到上一个已确认值，不谎报已生效。
- */
-async function saveChatProvider(providerId: number | null): Promise<void> {
-  const task = activeTask.value
-  if (!task || savingChatProvider.value) return
-  const previous = chatProviderId.value
-  chatProviderId.value = providerId
-  savingChatProvider.value = true
-  try {
-    const updated = await updateTaskModel(task.id, providerId)
-    activeTask.value = updated
-    items.value = items.value.map((item) => (item.id === updated.id ? updated : item))
-    ElMessage.success(providerId === null ? '已改为跟随默认模型' : '已切换本任务模型')
-  } catch (err) {
-    chatProviderId.value = previous
-    ElMessage.error(describeFlowError(err, '切换模型'))
-  } finally {
-    savingChatProvider.value = false
   }
 }
 
@@ -1928,15 +1871,6 @@ onMounted(() => {
   border-color: var(--line-2);
   box-shadow: inset 0 0 0 1px var(--line-3);
   cursor: not-allowed;
-}
-
-/* 底部次级控件行（发起态 / 聊天态的模型选择）：窄屏自动换行 */
-.composer-opts {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2) var(--sp-3);
-  flex-wrap: wrap;
-  margin-top: var(--sp-2);
 }
 
 /* 「为什么现在问」与备选方向 */

@@ -4,11 +4,10 @@
       <div class="head-row">
         <div class="head-title">
           <h1>设置</h1>
-          <p>模型配置 · 默认档位 · 本地与隐私边界</p>
+          <p>模型配置 · 一份 OpenAI 兼容配置</p>
         </div>
         <div class="head-actions">
-          <el-button :icon="Refresh" :loading="listState === 'loading'" @click="loadProviders">刷新</el-button>
-          <el-button type="primary" :icon="Plus" @click="openAdd">新增模型配置</el-button>
+          <el-button :icon="Refresh" :loading="state === 'loading'" @click="loadConfig">刷新</el-button>
         </div>
       </div>
     </header>
@@ -19,142 +18,136 @@
         <section class="sec">
           <header>
             <h3>模型配置</h3>
-            <p>业务不绑定厂商：统一走 OpenAI 兼容接口，可新增、编辑、删除、设为默认，并做连接测试</p>
+            <p>
+              全部功能共用这一份 OpenAI 兼容配置；每个字段按「.env → 本页保存值 → 空」的顺序读取，
+              来自 .env 的字段在此只读。
+            </p>
           </header>
           <div class="sec-body">
             <!-- 加载 -->
-            <div v-if="listState === 'loading'" class="list-loading">
+            <div v-if="state === 'loading'" class="list-loading">
               <el-skeleton v-for="n in 3" :key="n" :rows="1" animated />
             </div>
 
             <!-- 错误 -->
-            <div v-else-if="listState === 'error'" class="note err" role="alert">
+            <div v-else-if="state === 'error'" class="note err" role="alert">
               <el-icon class="ico"><WarningFilled /></el-icon>
               <div class="note-body">
-                <b>{{ listError }}</b>
+                <b>{{ loadError }}</b>
                 <span>本地后端未启动或连接失败，暂时读不到模型配置。</span>
-                <div><el-button size="small" @click="loadProviders">重新加载</el-button></div>
+                <div><el-button size="small" @click="loadConfig">重新加载</el-button></div>
               </div>
             </div>
 
-            <!-- 空态 -->
-            <div v-else-if="providers.length === 0" class="empty">
-              <el-icon class="ico-lg"><Cpu /></el-icon>
-              <b>还没有模型配置</b>
-              <p>新增一条 OpenAI 兼容配置（如 DeepSeek），保存后用「连接测试」验证即可开始使用。</p>
-              <el-button type="primary" :icon="Plus" @click="openAdd">新增模型配置</el-button>
-            </div>
-
-            <!-- 列表 -->
-            <div v-else class="cfg-list">
-              <article
-                v-for="p in providers"
-                :key="p.id"
-                class="cfg"
-                :class="{ 'is-def': p.is_default }"
-              >
-                <div class="cfg-info">
-                  <b>{{ p.name }}</b>
-                  <div class="meta mono">{{ p.base_url }}</div>
-                  <div class="meta">
-                    模型名 {{ p.model_name }} · 档位 {{ kindLabel(p.kind) }}
-                  </div>
-                </div>
-
-                <div class="cfg-tags">
-                  <el-tag v-if="p.is_default" size="small" effect="dark">默认</el-tag>
-                  <el-tag v-else size="small" type="info" effect="plain">{{ kindLabel(p.kind) }}</el-tag>
-                  <el-tag
-                    size="small"
-                    :type="p.has_key ? 'success' : 'warning'"
-                    effect="plain"
-                  >{{ p.has_key ? '已配密钥' : '未配密钥' }}</el-tag>
-                </div>
-
-                <div class="cfg-acts">
-                  <el-button size="small" :icon="Connection" :loading="testingMap[p.id]" @click="doTest(p)">
-                    连接测试
-                  </el-button>
-                  <el-button size="small" :icon="EditPen" @click="openEdit(p)">编辑</el-button>
-                  <el-button
-                    v-if="!p.is_default"
-                    size="small"
-                    :icon="Star"
-                    :disabled="settingDefaultId === p.id"
-                    @click="doSetDefault(p)"
+            <!-- 表单 -->
+            <form v-else @submit.prevent="save">
+              <div class="field">
+                <label>API 地址（Base URL）<source-tag :source="sources.base_url" /></label>
+                <el-input
+                  v-model="form.base_url"
+                  class="mono"
+                  spellcheck="false"
+                  :disabled="isEnv('base_url')"
+                  placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"
+                />
+                <p class="hint">
+                  <template v-if="isEnv('base_url')"
+                    >该值来自 .env 的 THINKFORGE_BASE_URL，界面编辑无效；要改请编辑 .env 后重启应用。</template
                   >
-                    设为默认
-                  </el-button>
-                  <el-button size="small" type="danger" plain :icon="Delete" @click="askDelete(p)">
-                    删除
-                  </el-button>
-                </div>
+                  <template v-else
+                    >仅允许 http / https。OpenAI 兼容端点，客户端会自动补全
+                    <code>/chat/completions</code>。</template
+                  >
+                </p>
+              </div>
 
-                <div
-                  v-if="testResultMap[p.id]"
-                  class="cfg-test note"
-                  :class="reportClass(p.id)"
-                  role="status"
-                >
-                  <el-icon class="ico">
-                    <CircleCheck v-if="testResultMap[p.id].level === 'ok'" />
-                    <WarningFilled v-else />
-                  </el-icon>
-                  <div class="note-body">
-                    <b>{{ testResultMap[p.id].title }}</b>
-                    <span>{{ testResultMap[p.id].detail }}</span>
-                  </div>
-                </div>
-              </article>
+              <div class="field">
+                <label>API 密钥<source-tag :source="sources.api_key" /></label>
+                <el-input
+                  v-model="form.api_key"
+                  type="password"
+                  show-password
+                  spellcheck="false"
+                  autocomplete="new-password"
+                  :disabled="isEnv('api_key')"
+                  :placeholder="hasKey ? '已保存，留空即不改动' : '填写密钥（可留空，稍后再填）'"
+                />
+                <p class="hint">
+                  <template v-if="isEnv('api_key')"
+                    >密钥由 .env 的 THINKFORGE_API_KEY 提供，界面不可修改。</template
+                  >
+                  <template v-else>
+                    <el-icon class="ico-sm"><Lock /></el-icon>
+                    密钥只写入系统凭据管理器：不存 SQLite、不回传界面、不进日志。
+                    <el-button
+                      v-if="hasKey"
+                      size="small"
+                      text
+                      type="danger"
+                      :loading="clearing"
+                      @click="clearKey"
+                      >清除已保存的密钥</el-button
+                    >
+                  </template>
+                </p>
+              </div>
 
-              <p class="hint">
-                「默认」标记的是<strong>全局默认配置</strong>，作用于未单独指定档位的新任务；
-                任务级临时覆盖在创作任务内进行，不会改变此处默认。每次生成都会记录实际所用配置。
-              </p>
+              <div class="field">
+                <label>对话模型<source-tag :source="sources.model" /></label>
+                <el-input
+                  v-model="form.model"
+                  class="mono"
+                  spellcheck="false"
+                  :disabled="isEnv('model')"
+                  placeholder="例如 qwen-plus / deepseek-chat"
+                />
+                <p class="hint">
+                  <template v-if="isEnv('model')"
+                    >该值来自 .env 的 THINKFORGE_MODEL，界面编辑无效。</template
+                  >
+                  <template v-else>用于拷问、方案生成与正文填充的模型名，须与服务商一致。</template>
+                </p>
+              </div>
+
+              <div class="field">
+                <label>嵌入模型（可空）<source-tag :source="sources.embedding_model" /></label>
+                <el-input
+                  v-model="form.embedding_model"
+                  class="mono"
+                  spellcheck="false"
+                  :disabled="isEnv('embedding_model')"
+                  placeholder="留空则用默认 text-embedding-v4"
+                />
+                <p class="hint">
+                  <template v-if="isEnv('embedding_model')"
+                    >该值来自 .env 的 THINKFORGE_EMBEDDING_MODEL，界面编辑无效。</template
+                  >
+                  <template v-else
+                    >复用上方 Base URL 与密钥调用 embeddings 接口。未配置或不可用时资料照常入库，检索降级为关键词并在结果中标注。</template
+                  >
+                </p>
+              </div>
 
               <div class="row-actions">
-                <el-button :icon="Plus" @click="openAdd">新增模型配置</el-button>
+                <el-button type="primary" :icon="Check" :loading="saving" @click="save"
+                  >保存</el-button
+                >
+                <el-button :icon="Connection" :loading="testing" @click="test"
+                  >测试连接</el-button
+                >
               </div>
-            </div>
-          </div>
-        </section>
 
-        <!-- ============ 默认档位与额度 ============ -->
-        <section class="sec">
-          <header>
-            <h3>默认档位与额度</h3>
-            <p>全局默认来自下方标记为「默认」的配置；额度统计将在后续工单接入</p>
-          </header>
-          <div class="sec-body">
-            <div class="field">
-              <label>全局默认配置</label>
-              <div v-if="defaultProvider" class="default-line">
-                <b>{{ defaultProvider.name }}</b>
-                <span class="meta mono">{{ defaultProvider.base_url }} · {{ defaultProvider.model_name }}</span>
+              <div v-if="testReport" class="note cfg-test" :class="testReport.cls" role="status">
+                <el-icon class="ico">
+                  <CircleCheck v-if="testReport.ok" />
+                  <WarningFilled v-else />
+                </el-icon>
+                <div class="note-body">
+                  <b>{{ testReport.title }}</b>
+                  <span>{{ testReport.message }}</span>
+                </div>
               </div>
-              <div v-else class="muted small">尚无标记为默认的模型配置，可在上方对任一配置点「设为默认」。</div>
-              <p class="hint">
-                用列表中的「设为默认」切换全局默认；任务级临时档位选择只影响该次任务，不会改写这里。
-              </p>
-            </div>
-
-            <ul class="tiers">
-              <li v-for="role in roles" :key="role.kind">
-                <span class="tier-name">{{ role.label }}</span>
-                <span class="tier-val" :class="{ muted: role.providers.length === 0 }">
-                  {{ role.providers.length ? role.providers.map((p) => p.name).join('、') : '无此档位配置' }}
-                </span>
-              </li>
-            </ul>
-
-            <div class="note info">
-              <el-icon class="ico"><InfoFilled /></el-icon>
-              <div class="note-body">
-                <span>
-                  额度统计（百炼 / DeepSeek 用量）属应用设置，暂无独立读写接口，将在后续工单接入。
-                </span>
-              </div>
-            </div>
+            </form>
           </div>
         </section>
 
@@ -170,8 +163,8 @@
               <div class="note-body">
                 <b>「本地运行」不等于「数据不出机」</b>
                 <span>
-                  调用云端模型时，你的提示词与资料片段（含拷问对话、总结输入与方案）都会发送给所配置的服务商。
-                  只有配置为本地推理服务时，数据才不出本机。
+                  调用云端模型时，你的提示词与资料片段（含拷问对话、总结输入与方案）都会发送给所配置的
+                  Base URL 对应的服务商。只有把 Base URL 指向本地推理服务时，数据才不出本机。
                 </span>
               </div>
             </div>
@@ -189,7 +182,7 @@
               </li>
               <li>
                 <el-icon class="ico"><CircleCheck /></el-icon>
-                <span>API 密钥存于 Windows 凭据管理器，不进入源码 / Git / 前端持久化 / SQLite / 日志</span>
+                <span>密钥存于系统凭据管理器（或 .env），不写 SQLite、不回传接口、不进日志</span>
               </li>
               <li>
                 <el-icon class="ico"><CircleCheck /></el-icon>
@@ -197,296 +190,181 @@
               </li>
               <li>
                 <el-icon class="ico"><CircleCheck /></el-icon>
-                <span>删除模型配置会同时清除其保存在凭据管理器中的密钥</span>
+                <span>「清除已保存的密钥」会同步删除凭据管理器中的条目</span>
               </li>
             </ul>
           </div>
         </section>
       </div>
     </div>
-
-    <!-- ============ 新增 / 编辑 对话框 ============ -->
-    <ParamDialog
-      v-model="dialogVisible"
-      :title="editingId ? '编辑模型配置' : '新增模型配置'"
-      width="560px"
-      confirm-text="保存配置"
-      :loading="formSaving"
-      @confirm="saveProvider"
-    >
-      <el-form label-position="top" @submit.prevent>
-        <p class="hint" style="margin-top: 0">
-          保存后，可在列表中对这条配置点「连接测试」验证可用性。
-        </p>
-        <el-form-item label="服务商名称">
-          <el-input v-model="form.name" placeholder="例如 DeepSeek 主流程" maxlength="80" />
-        </el-form-item>
-        <el-form-item label="API 地址（Base URL）">
-          <el-input v-model="form.base_url" spellcheck="false" placeholder="https://api.deepseek.com" />
-          <p class="hint">仅允许 http / https。DeepSeek 填 https://api.deepseek.com（客户端会容忍自动补 /v1）。</p>
-        </el-form-item>
-        <el-form-item label="模型名">
-          <el-input v-model="form.model_name" spellcheck="false" placeholder="deepseek-flash" />
-          <p class="hint">DeepSeek 当前有效模型：deepseek-flash（轻量主力）、deepseek-v4-pro（旗舰）。</p>
-        </el-form-item>
-        <el-form-item label="用途档位（角色标签，可空）">
-          <el-select v-model="form.kind" placeholder="选择档位" style="width: 100%">
-            <el-option label="主流程（拷问与方案生成）" value="plus" />
-            <el-option label="轻量档" value="turbo" />
-            <el-option label="任务级深问" value="max" />
-            <el-option label="不分档" value="" />
-          </el-select>
-          <p class="hint">档位只是角色标签，供任务级临时选择时参考，不影响「默认」判定。</p>
-        </el-form-item>
-        <el-form-item label="API 密钥">
-          <el-input
-            v-model="form.api_key"
-            type="password"
-            show-password
-            spellcheck="false"
-            autocomplete="new-password"
-            :placeholder="editingId ? '留空则保留当前密钥' : '填写该服务商的密钥'"
-          />
-          <p class="hint">
-            <el-icon class="ico-sm"><Lock /></el-icon>
-            密钥只写入 Windows 凭据管理器，界面只显示「已配 / 未配」状态；不会存入浏览器，不写 SQLite，不进日志。
-            {{ editingId ? '留空即保留原密钥，只有填写才会更新。' : '' }}
-          </p>
-        </el-form-item>
-      </el-form>
-    </ParamDialog>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { h, onMounted, ref } from 'vue'
+import { ElMessage, ElTag } from 'element-plus'
 import {
+  Check,
   CircleCheck,
   Connection,
-  Cpu,
-  Delete,
-  EditPen,
-  InfoFilled,
   Lock,
-  Plus,
   Refresh,
-  Star,
   WarningFilled
 } from '@element-plus/icons-vue'
 import {
-  BackendUnavailableError,
-  createProvider,
-  deleteProvider,
+  ApiHttpError,
+  getModelConfig,
   isApiStatus,
-  listProviders,
-  setDefaultProvider,
-  testProvider,
-  updateProvider,
-  type Provider,
-  type ProviderKind
+  testModelConnection,
+  updateModelConfig,
+  type ModelConfigSources
 } from '../api/client'
-import { describeConnection, kindLabel, type ConnectionReport } from '../utils/providerMeta'
-import ParamDialog from '../components/ParamDialog.vue'
+
+/**
+ * 模型配置页（#46）：四项输入 + 来源标注 + 连接测试。
+ * GET 永不含密钥；api_key 只写，输入值只在提交瞬间存在于内存。
+ */
 
 type ListState = 'loading' | 'ready' | 'error'
-const providers = ref<Provider[]>([])
-const listState = ref<ListState>('loading')
-const listError = ref('')
 
-const testingMap = reactive<Record<number, boolean>>({})
-const testResultMap = ref<Record<number, ConnectionReport>>({})
-const settingDefaultId = ref<number | null>(null)
+const state = ref<ListState>('loading')
+const loadError = ref('')
+const saving = ref(false)
+const testing = ref(false)
+const clearing = ref(false)
+const hasKey = ref(false)
+const sources = ref<ModelConfigSources>({})
 
-const defaultProvider = computed(() => providers.value.find((p) => p.is_default) ?? null)
+const form = ref({ base_url: '', model: '', embedding_model: '', api_key: '' })
 
-const roles = computed(() => {
-  const defs: Array<{ kind: 'plus' | 'turbo' | 'max'; label: string }> = [
-    { kind: 'plus', label: '主流程档位（plus）' },
-    { kind: 'turbo', label: '总结流程档位（turbo）' },
-    { kind: 'max', label: '任务级深问档位（max）' }
-  ]
-  return defs.map((d) => ({ ...d, providers: providers.value.filter((p) => p.kind === d.kind) }))
-})
+const testReport = ref<{ ok: boolean; cls: string; title: string; message: string } | null>(null)
 
-function reportClass(id: number): string {
-  const r = testResultMap.value[id]
-  if (!r) return ''
-  return r.level === 'ok' ? 'ok' : r.level === 'warn' ? 'warn' : 'err'
+const SOURCE_LABELS: Record<string, string> = {
+  env: '.env',
+  saved: '界面保存',
+  default: '未配置'
 }
 
-async function loadProviders(): Promise<void> {
-  listState.value = 'loading'
-  try {
-    const res = await listProviders()
-    providers.value = res.items
-    listState.value = 'ready'
-  } catch (err) {
-    providers.value = []
-    listState.value = 'error'
-    listError.value =
-      err instanceof BackendUnavailableError ? '后端未启动，无法读取模型配置' : '模型配置读取失败'
-  }
+/** 来源小标签：env=信息、saved=成功、default=警告；未知来源不渲染。 */
+const SourceTag = (props: { source?: string }) => {
+  const src = props.source
+  if (!src || src === 'default') return null
+  const type = src === 'env' ? 'info' : 'success'
+  return h(ElTag, { size: 'small', type, effect: 'plain', class: 'src-tag' }, () =>
+    `来源：${SOURCE_LABELS[src] ?? src}`
+  )
+}
+SourceTag.props = ['source']
+
+function isEnv(field: keyof ModelConfigSources): boolean {
+  return sources.value[field] === 'env'
 }
 
-async function doTest(p: Provider): Promise<void> {
-  testingMap[p.id] = true
+async function loadConfig(): Promise<void> {
+  state.value = 'loading'
   try {
-    const r = await testProvider(p.id)
-    testResultMap.value = { ...testResultMap.value, [p.id]: describeConnection(r) }
-  } catch (err) {
-    testResultMap.value = {
-      ...testResultMap.value,
-      [p.id]:
-        err instanceof BackendUnavailableError
-          ? { level: 'err', title: '后端未启动，无法完成测试', detail: '请确认本地服务已启动后重试。' }
-          : { level: 'err', title: '测试请求未能完成', detail: (err as Error).message }
+    const cfg = await getModelConfig()
+    form.value = {
+      base_url: cfg.base_url,
+      model: cfg.model,
+      embedding_model: cfg.embedding_model,
+      api_key: ''
     }
-  } finally {
-    testingMap[p.id] = false
-  }
-}
-
-async function doSetDefault(p: Provider): Promise<void> {
-  settingDefaultId.value = p.id
-  try {
-    await setDefaultProvider(p.id)
-    ElMessage.success(`已将「${p.name}」设为全局默认`)
-    await loadProviders()
+    hasKey.value = cfg.has_key
+    sources.value = cfg.sources ?? {}
+    state.value = 'ready'
   } catch (err) {
-    ElMessage.error(
-      err instanceof BackendUnavailableError ? '后端未启动，设置失败' : '设为默认失败'
-    )
-  } finally {
-    settingDefaultId.value = null
+    loadError.value =
+      err instanceof ApiHttpError ? '模型配置读取失败' : '后端未启动，无法读取模型配置'
+    state.value = 'error'
   }
 }
 
-async function askDelete(p: Provider): Promise<void> {
-  try {
-    await ElMessageBox.confirm(
-      `删除「${p.name}」会同时清除它保存在 Windows 凭据管理器中的密钥，且不可恢复。确认删除吗？`,
-      '删除模型配置',
-      {
-        type: 'warning',
-        confirmButtonText: '删除',
-        cancelButtonText: '取消',
-        confirmButtonClass: 'el-button--danger'
-      }
-    )
-  } catch {
-    return // 用户取消
-  }
-  try {
-    await deleteProvider(p.id)
-    ElMessage.success('已删除该模型配置')
-    delete testingMap[p.id]
-    const rest = { ...testResultMap.value }
-    delete rest[p.id]
-    testResultMap.value = rest
-    await loadProviders()
-  } catch (err) {
-    ElMessage.error(
-      err instanceof BackendUnavailableError ? '后端未启动，删除失败' : '删除失败'
-    )
-  }
+/** 组装提交体：只带非 undefined 字段；env 来源的字段后端会自行跳过。 */
+function payload() {
+  const p: Record<string, string> = {}
+  if (!isEnv('base_url')) p.base_url = form.value.base_url.trim()
+  if (!isEnv('model')) p.model = form.value.model.trim()
+  if (!isEnv('embedding_model')) p.embedding_model = form.value.embedding_model.trim()
+  return p
 }
 
-/* ---------------- 新增 / 编辑表单 ---------------- */
-type FormKind = '' | 'turbo' | 'plus' | 'max'
-interface FormModel {
-  name: string
-  base_url: string
-  model_name: string
-  kind: FormKind
-  api_key: string
-}
-const EMPTY_FORM: FormModel = {
-  name: '',
-  base_url: 'https://api.deepseek.com',
-  model_name: 'deepseek-flash',
-  kind: '',
-  api_key: ''
-}
-
-const dialogVisible = ref(false)
-const editingId = ref<number | null>(null)
-const formSaving = ref(false)
-const form = ref<FormModel>({ ...EMPTY_FORM })
-
-function openAdd(): void {
-  editingId.value = null
-  // 只预填非敏感的 DeepSeek 默认地址与模型名；服务商名与密钥留待用户填写。
-  form.value = { ...EMPTY_FORM }
-  dialogVisible.value = true
-}
-
-function openEdit(p: Provider): void {
-  editingId.value = p.id
-  // 绝不回填密钥：编辑态只知 has_key，api_key 输入框一律清空（留空即保留）。
-  form.value = {
-    name: p.name,
-    base_url: p.base_url,
-    model_name: p.model_name,
-    kind: p.kind ?? '',
-    api_key: ''
-  }
-  dialogVisible.value = true
-}
-
-async function saveProvider(): Promise<void> {
-  const name = form.value.name.trim()
+async function save(): Promise<void> {
   const baseUrl = form.value.base_url.trim()
-  const modelName = form.value.model_name.trim()
-  if (!name) {
-    ElMessage.warning('请填写服务商名称')
-    return
-  }
-  if (!/^https?:\/\//i.test(baseUrl)) {
+  if (baseUrl && !/^https?:\/\//i.test(baseUrl)) {
     ElMessage.warning('Base URL 需以 http:// 或 https:// 开头')
     return
   }
-  if (!modelName) {
-    ElMessage.warning('请填写模型名')
-    return
-  }
-
-  const input = {
-    name,
-    base_url: baseUrl,
-    model_name: modelName,
-    kind: (form.value.kind || undefined) as ProviderKind | undefined,
-    // 只写字段：空字符串即不携带（编辑保留原密钥）；提交后不存任何前端持久化。
-    api_key: form.value.api_key.length > 0 ? form.value.api_key : undefined
-  }
-
-  formSaving.value = true
+  saving.value = true
   try {
-    if (editingId.value) {
-      await updateProvider(editingId.value, input)
-      ElMessage.success('已保存配置')
-    } else {
-      await createProvider(input)
-      ElMessage.success('已新增配置')
+    const body = payload()
+    if (form.value.api_key.length > 0) body.api_key = form.value.api_key
+    const cfg = await updateModelConfig(body)
+    form.value = {
+      base_url: cfg.base_url,
+      model: cfg.model,
+      embedding_model: cfg.embedding_model,
+      api_key: ''
     }
-    dialogVisible.value = false
-    form.value = { ...EMPTY_FORM }
-    await loadProviders()
+    hasKey.value = cfg.has_key
+    sources.value = cfg.sources ?? {}
+    ElMessage.success('已保存模型配置')
   } catch (err) {
-    if (err instanceof BackendUnavailableError) {
-      ElMessage.error('后端未启动，保存失败')
-    } else if (isApiStatus(err, 409)) {
-      ElMessage.error('已存在同名配置，请换一个名称')
+    if (isApiStatus(err, 409) && err instanceof ApiHttpError) {
+      // keyring 不可用等：后端给的是可直接展示的中文提示
+      ElMessage.error(err.detail || '保存失败')
     } else {
       ElMessage.error('保存失败：' + (err as Error).message)
     }
   } finally {
-    formSaving.value = false
+    saving.value = false
+  }
+}
+
+async function clearKey(): Promise<void> {
+  clearing.value = true
+  try {
+    const cfg = await updateModelConfig({ api_key: '' })
+    hasKey.value = cfg.has_key
+    sources.value = cfg.sources ?? {}
+    ElMessage.success('已清除保存的密钥')
+  } catch (err) {
+    ElMessage.error('清除失败：' + (err as Error).message)
+  } finally {
+    clearing.value = false
+  }
+}
+
+async function test(): Promise<void> {
+  testing.value = true
+  testReport.value = null
+  try {
+    const body = payload()
+    if (form.value.api_key.length > 0) body.api_key = form.value.api_key
+    const res = await testModelConnection(body)
+    testReport.value = {
+      ok: res.ok,
+      cls: res.ok ? 'ok' : 'err',
+      title: res.ok ? '连接成功' : '连接失败',
+      message: res.message
+    }
+  } catch (err) {
+    testReport.value = {
+      ok: false,
+      cls: 'err',
+      title: '连接失败',
+      message:
+        err instanceof ApiHttpError
+          ? err.detail || '测试请求未能送达后端'
+          : '后端未启动或网络不可达'
+    }
+  } finally {
+    testing.value = false
   }
 }
 
 onMounted(() => {
-  loadProviders()
+  loadConfig()
 })
 </script>
 
@@ -506,68 +384,6 @@ onMounted(() => {
   gap: var(--sp-4);
 }
 
-/* 配置行（对齐原型 .cfg） */
-.cfg-list {
-  display: flex;
-  flex-direction: column;
-}
-.cfg {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--line-1);
-  border-radius: var(--r-md);
-  margin-bottom: var(--sp-2);
-  flex-wrap: wrap;
-}
-.cfg:hover {
-  border-color: var(--line-2);
-}
-.cfg.is-def {
-  border-color: var(--brand-200);
-  background: var(--brand-50);
-}
-.cfg-info {
-  flex: 1;
-  min-width: 220px;
-}
-.cfg-info b {
-  font-size: var(--fs-md);
-  color: var(--text-1);
-}
-.meta {
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-  margin-top: 2px;
-}
-.meta.mono {
-  font-family: var(--font-mono);
-  color: var(--text-2);
-  word-break: break-all;
-}
-.cfg-tags {
-  display: flex;
-  gap: var(--sp-1);
-  align-items: center;
-  flex-wrap: wrap;
-}
-.cfg-acts {
-  display: flex;
-  gap: var(--sp-1);
-  align-items: center;
-  flex-wrap: wrap;
-  margin-left: auto;
-}
-.cfg-test {
-  width: 100%;
-  margin-top: var(--sp-2);
-}
-
-.row-actions {
-  margin-top: var(--sp-2);
-}
-
 /* 表单字段 */
 .field {
   display: flex;
@@ -579,12 +395,21 @@ onMounted(() => {
   color: var(--text-3);
   font-weight: 600;
   letter-spacing: 0.3px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.src-tag {
+  letter-spacing: 0;
 }
 .hint {
   font-size: var(--fs-xs);
   color: var(--text-3);
   line-height: 1.55;
   margin: 6px 0 0;
+}
+.hint code {
+  font-family: var(--font-mono);
 }
 .ico-sm {
   font-size: 13px;
@@ -594,40 +419,14 @@ onMounted(() => {
   font-family: var(--font-mono);
 }
 
-/* 默认档位 */
-.default-line {
+.row-actions {
+  margin-top: var(--sp-4);
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  gap: var(--sp-2);
 }
-.default-line b {
-  font-size: var(--fs-md);
-  color: var(--text-1);
-}
-.tiers {
-  list-style: none;
-  margin: var(--sp-4) 0;
-  padding: 0;
-}
-.tiers li {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-3) 0;
-  border-bottom: 1px solid var(--line-1);
-}
-.tiers li:last-child {
-  border-bottom: 0;
-}
-.tier-name {
-  font-size: var(--fs-md);
-  color: var(--text-1);
-  flex: 1;
-  min-width: 0;
-}
-.tier-val {
-  font-size: var(--fs-sm);
-  color: var(--text-2);
+
+.cfg-test {
+  margin-top: var(--sp-4);
 }
 
 /* 隐私清单 */
@@ -657,11 +456,5 @@ onMounted(() => {
 }
 .field:first-child {
   margin-top: 0;
-}
-
-@media (max-width: 820px) {
-  .col-hide {
-    display: none;
-  }
 }
 </style>

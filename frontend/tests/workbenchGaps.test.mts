@@ -1,12 +1,17 @@
 /**
  * 工作台 v1 前端规格缺口补测（纯函数，零依赖）。
- * 覆盖：HTTP 状态码判定（ApiHttpError / isApiStatus）、任务级模型选择器的选项文案。
+ * 覆盖：HTTP 状态码判定（ApiHttpError / isApiStatus）、单份模型配置 API 的请求形态（#46）。
  * 运行：`npm run test:unit`（node --test tests/）。
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ApiHttpError, BackendUnavailableError, isApiStatus } from '../src/api/client.ts'
-import { providerOptionLabel } from '../src/utils/providerMeta.ts'
+import {
+  ApiHttpError,
+  BackendUnavailableError,
+  isApiStatus,
+  testModelConnection,
+  updateModelConfig
+} from '../src/api/client.ts'
 
 /* ---------- ApiHttpError：消息格式保持不变 ---------- */
 
@@ -39,15 +44,43 @@ test('后端未启动 / 普通错误 / 非错误值都判不出状态码（不�
   assert.equal(isApiStatus(null, 500), false)
 })
 
-/* ---------- 任务级模型选择器的选项文案 ---------- */
+/* ---------- 单份模型配置 API（#46） ---------- */
 
-test('providerOptionLabel：名称 · 模型名，全局默认配置标注「（默认）」', () => {
-  assert.equal(
-    providerOptionLabel({ name: 'DeepSeek 主流程', model_name: 'deepseek-flash', is_default: true }),
-    'DeepSeek 主流程 · deepseek-flash（默认）'
-  )
-  assert.equal(
-    providerOptionLabel({ name: '本地 ollama', model_name: 'qwen3:8b', is_default: false }),
-    '本地 ollama · qwen3:8b'
-  )
+test('updateModelConfig 只携带显式给出的字段，走 PUT /settings/model', async () => {
+  let seen: { url: string; method?: string; body?: BodyInit | null } = { url: '' }
+  const original = globalThis.fetch
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    seen = { url: String(input), method: init?.method, body: init?.body }
+    return new Response(
+      JSON.stringify({ base_url: '', model: 'qwen-plus', embedding_model: '', has_key: false, sources: {} }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )
+  }) as typeof fetch
+  try {
+    await updateModelConfig({ model: 'qwen-plus' })
+    assert.ok(seen.url.endsWith('/settings/model'))
+    assert.equal(seen.method, 'PUT')
+    assert.deepEqual(JSON.parse(String(seen.body)), { model: 'qwen-plus' })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('testModelConnection 不传参数也发送空对象（后端按已解析配置测试）', async () => {
+  let body = '<未调用>'
+  const original = globalThis.fetch
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    body = String(init?.body)
+    return new Response(JSON.stringify({ ok: true, category: 'ok', message: '连接成功' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    })
+  }) as typeof fetch
+  try {
+    const res = await testModelConnection()
+    assert.equal(res.ok, true)
+    assert.equal(body, '{}')
+  } finally {
+    globalThis.fetch = original
+  }
 })

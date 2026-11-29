@@ -67,11 +67,6 @@ export interface Task {
   id: number
   kind: TaskKind
   title: string | null
-  /**
-   * 任务级模型覆盖（US23）：null = 未覆盖，按默认档位解析；
-   * 非空为该 provider 的 id，拷问 / 方案 / 修订都读它。
-   */
-  provider_id: number | null
   status: TaskStatus
   created_at: string
   updated_at: string
@@ -127,19 +122,11 @@ export function checkHealth(): Promise<HealthResponse> {
   return request<HealthResponse>('/health')
 }
 
-/** 新建任务：POST /api/tasks（可带任务级模型覆盖 provider_id）。 */
-export function createTask(input: {
-  kind: TaskKind
-  title?: string
-  provider_id?: number | null
-}): Promise<Task> {
+/** 新建任务：POST /api/tasks。 */
+export function createTask(input: { kind: TaskKind; title?: string }): Promise<Task> {
   return request<Task>('/tasks', {
     method: 'POST',
-    body: JSON.stringify({
-      kind: input.kind,
-      title: input.title,
-      provider_id: input.provider_id ?? null
-    })
+    body: JSON.stringify({ kind: input.kind, title: input.title })
   })
 }
 
@@ -160,50 +147,37 @@ export function getTask(id: number): Promise<Task> {
   return request<Task>(`/tasks/${id}`)
 }
 
-/**
- * 设置 / 清除任务级模型覆盖：PUT /api/tasks/{id}/model（US23）。
- * `providerId = null` 回到默认档位；响应为更新后的完整任务。
- * 404 任务不存在 / 400 模型配置不存在 / 409 任务已删除。
- */
-export function updateTaskModel(taskId: number, providerId: number | null): Promise<Task> {
-  return request<Task>(`/tasks/${taskId}/model`, {
-    method: 'PUT',
-    body: JSON.stringify({ provider_id: providerId })
-  })
-}
-
 /* ============================================================
-   模型配置（Provider）与连接测试 —— TB-1
-   权威来源：TB-1 工单「后端 API 契约」。响应体永不含密钥，仅 has_key。
-   api_key 为只写字段：提交后不落任何前端持久化（localStorage/sessionStorage/日志）。
+   模型配置（单配置）—— #46
+   权威来源：backend/app/api/routes/settings.py。
+   GET 永不回传密钥（只有 has_key）；api_key 为只写字段，
+   提交后不落任何前端持久化（localStorage/sessionStorage/日志）。
+   来源优先级：.env > 界面保存值 > 空；sources 标注每字段生效来源（env 字段只读）。
    ============================================================ */
 
-/** 档位为角色标签（可空）：turbo=总结流程 / plus=主流程 / max=任务级深问。 */
-export type ProviderKind = 'turbo' | 'plus' | 'max' | null
+/** 每字段生效来源：env（.env，只读）/ saved（界面保存）/ default（未配置）。 */
+export interface ModelConfigSources {
+  base_url?: string
+  api_key?: string
+  model?: string
+  embedding_model?: string
+  [key: string]: string | undefined
+}
 
-/** 模型配置对象（不含密钥；密钥状态只以 has_key 表达）。id 为后端自增整数。 */
-export interface Provider {
-  id: number
-  name: string
+/** GET /api/settings/model 返回体。 */
+export interface ModelConfigResponse {
   base_url: string
-  model_name: string
-  is_default: boolean
-  kind: ProviderKind
+  model: string
+  embedding_model: string
   has_key: boolean
+  sources: ModelConfigSources
 }
 
-/** GET /api/providers 列表返回体。 */
-export interface ProviderListResponse {
-  items: Provider[]
-  total: number
-}
-
-/** 新增 / 编辑提交的字段。api_key 留空即不携带（编辑时保留原凭据）。 */
-export interface ProviderInput {
-  name: string
-  base_url: string
-  model_name: string
-  kind?: ProviderKind
+/** PUT /api/settings/model 提交体：字段省略即不动；api_key 空串 = 删除已存密钥。 */
+export interface ModelConfigUpdate {
+  base_url?: string
+  model?: string
+  embedding_model?: string
   api_key?: string
 }
 
@@ -214,49 +188,29 @@ export interface ConnectionTestResult {
   message: string
 }
 
-/** 组装 provider 请求体：去掉 undefined / 空 api_key（只写字段，空即不发送）。 */
-function buildProviderBody(input: ProviderInput): string {
-  return JSON.stringify({
-    name: input.name,
-    base_url: input.base_url,
-    model_name: input.model_name,
-    kind: input.kind ?? undefined,
-    api_key: input.api_key && input.api_key.length > 0 ? input.api_key : undefined
-  })
+/** 读取模型配置（不含密钥）：GET /api/settings/model。 */
+export function getModelConfig(): Promise<ModelConfigResponse> {
+  return request<ModelConfigResponse>('/settings/model')
 }
 
-/** 模型配置列表：GET /api/providers。 */
-export function listProviders(): Promise<ProviderListResponse> {
-  return request<ProviderListResponse>('/providers')
-}
-
-/** 新增模型配置：POST /api/providers（重名 409）。 */
-export function createProvider(input: ProviderInput): Promise<Provider> {
-  return request<Provider>('/providers', { method: 'POST', body: buildProviderBody(input) })
-}
-
-/** 编辑模型配置：PUT /api/providers/{id}（api_key 不传即保留原凭据）。 */
-export function updateProvider(id: number, input: ProviderInput): Promise<Provider> {
-  return request<Provider>(`/providers/${id}`, {
+/** 保存模型配置：PUT /api/settings/model（env 来源的字段后端会跳过不覆盖）。 */
+export function updateModelConfig(input: ModelConfigUpdate): Promise<ModelConfigResponse> {
+  const body: Record<string, string> = {}
+  for (const key of ['base_url', 'model', 'embedding_model', 'api_key'] as const) {
+    const value = input[key]
+    if (value !== undefined) body[key] = value
+  }
+  return request<ModelConfigResponse>('/settings/model', {
     method: 'PUT',
-    body: buildProviderBody(input)
+    body: JSON.stringify(body)
   })
 }
 
-/** 删除模型配置：DELETE /api/providers/{id}（204，同时清除该配置的凭据）。 */
-export function deleteProvider(id: number): Promise<void> {
-  return request<void>(`/providers/${id}`, { method: 'DELETE' })
-}
-
-/** 设为全局默认：POST /api/providers/{id}/default。 */
-export function setDefaultProvider(id: number): Promise<Provider> {
-  return request<Provider>(`/providers/${id}/default`, { method: 'POST' })
-}
-
-/** 连接测试：POST /api/providers/{id}/test。 */
-export function testProvider(id: number): Promise<ConnectionTestResult> {
-  return request<ConnectionTestResult>(`/providers/${id}/test`, {
-    method: 'POST'
+/** 连接测试：POST /api/settings/model/test。传入值优先于已保存配置，不落库。 */
+export function testModelConnection(input?: ModelConfigUpdate): Promise<ConnectionTestResult> {
+  return request<ConnectionTestResult>('/settings/model/test', {
+    method: 'POST',
+    body: JSON.stringify(input ?? {})
   })
 }
 
@@ -367,15 +321,11 @@ export interface GrillingStartResponse {
 
 /**
  * 发起主题创作：POST /api/grilling/tasks（一句话 / 一段描述 → 第一轮前沿）。
- * `providerId` 为该任务选定的模型配置（US23 任务级覆盖）；不传 / null 走默认档位。
  */
-export function startGrillingTask(
-  idea: string,
-  providerId?: number | null
-): Promise<GrillingStartResponse> {
+export function startGrillingTask(idea: string): Promise<GrillingStartResponse> {
   return request<GrillingStartResponse>('/grilling/tasks', {
     method: 'POST',
-    body: JSON.stringify({ idea, provider_id: providerId ?? null })
+    body: JSON.stringify({ idea })
   })
 }
 
@@ -1117,13 +1067,9 @@ export default {
   createTask,
   listTasks,
   getTask,
-  updateTaskModel,
-  listProviders,
-  createProvider,
-  updateProvider,
-  deleteProvider,
-  setDefaultProvider,
-  testProvider,
+  getModelConfig,
+  updateModelConfig,
+  testModelConnection,
   startGrillingTask,
   submitAnswers,
   getDialogue,
