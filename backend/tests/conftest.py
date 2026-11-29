@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -15,12 +16,13 @@ from fakes import (
     FakeEmbeddingClient,
     InMemoryKeyStore,
     ScriptedModelClient,
-    ScriptedModelClientFactory,
 )
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_key_store, get_model_client
 from app.main import create_app
+from app.model_config import ModelConfigReader
+from app.providers.model_config_client import ModelConfigClient
 
 
 @pytest.fixture
@@ -75,6 +77,13 @@ def app(
     )
     application.dependency_overrides[get_key_store] = lambda: key_store
     application.state.embedding_client = embedding_client
+    # 工单 #46：模型配置读取器重绑到内存密钥库，并把宿主环境的 THINKFORGE_*
+    # 变量滤掉——测试的 env 优先级语义必须由测试自己显式构造，不受宿主机影响。
+    clean_env = {k: v for k, v in os.environ.items() if not k.startswith("THINKFORGE")}
+    application.state.model_config_reader = ModelConfigReader(
+        application.state.db_path, key_store, env=clean_env
+    )
+    application.state.model_client = ModelConfigClient(application.state.model_config_reader)
     return application
 
 
@@ -103,11 +112,3 @@ def grilling_client(grilling_app) -> Iterator[TestClient]:
     """注入 fake 模型客户端后的进程内 HTTP 客户端。"""
     with TestClient(grilling_app) as test_client:
         yield test_client
-
-
-@pytest.fixture
-def scripted_model_client_factory(
-    scripted_model_client: ScriptedModelClient,
-) -> ScriptedModelClientFactory:
-    """记录配置、固定返回同一替身客户端的工厂（任务级模型覆盖等接缝测试用）。"""
-    return ScriptedModelClientFactory(scripted_model_client)

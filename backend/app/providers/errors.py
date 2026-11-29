@@ -4,7 +4,7 @@
 绝不用 `error.code`**（DeepSeek 的 code 恒为 `invalid_request_error`，
 401 与 400 都一样）。`GET /models` 的 401 返回纯文本而非 JSON，解析需防御。
 
-分类结果映射到 `ConnectionCategory`，供 `POST /api/providers/{id}/test` 返回。
+分类结果映射到 `ConnectionCategory`，供 `POST /api/settings/model/test` 返回。
 """
 
 from __future__ import annotations
@@ -15,7 +15,13 @@ from enum import Enum
 import httpx
 
 # 模型名无效的历史实测 message（官方未给稳定示例，仅作启发式细分）。
-_MODEL_ERROR_MARKERS = ("not exist", "not found", "does not exist", "unknown model", "invalid model")
+_MODEL_ERROR_MARKERS = (
+    "not exist",
+    "not found",
+    "does not exist",
+    "unknown model",
+    "invalid model",
+)
 
 
 class ConnectionCategory(str, Enum):

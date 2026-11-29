@@ -34,14 +34,14 @@ def _add_type_probe(app) -> None:
 
 
 def test_seams_defaults_wire_real_implementations(app) -> None:
-    """未注入时：模型客户端按 provider 配置解析真实实现。"""
+    """未注入时：模型客户端是直挂单份配置的 `ModelConfigClient`（工单 #46）。"""
     _add_type_probe(app)
 
     with TestClient(app) as client:
         body = client.get("/api/_seam_probe").json()
 
     assert body == {
-        "model_client": "ProviderBackedModelClient",
+        "model_client": "ModelConfigClient",
     }
 
 

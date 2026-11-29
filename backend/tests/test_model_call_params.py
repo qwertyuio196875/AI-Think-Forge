@@ -20,15 +20,15 @@ import httpx
 import pytest
 from fakes import InMemoryKeyStore, fake_key
 
+from app.db.database import init_db
+from app.model_config import ModelConfigReader
 from app.providers.model_client import (
     ModelCallError,
     ModelClient,
-    ModelClientConfig,
-    UnconfiguredModelClient,
     complete_text,
 )
+from app.providers.model_config_client import ModelConfigClient
 from app.providers.openai_client import OpenAICompatibleClient
-from app.providers.provider_backed_client import ProviderBackedModelClient
 
 
 def _capturing_client(**overrides: Any) -> tuple[OpenAICompatibleClient, dict[str, Any]]:
@@ -98,11 +98,7 @@ def test_length_finish_reason_still_fails_with_a_raised_cap() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
-            json={
-                "choices": [
-                    {"message": {"content": "半篇正"}, "finish_reason": "length"}
-                ]
-            },
+            json={"choices": [{"message": {"content": "半篇正"}, "finish_reason": "length"}]},
             request=request,
         )
 
@@ -113,9 +109,7 @@ def test_length_finish_reason_still_fails_with_a_raised_cap() -> None:
     )
 
     with pytest.raises(ModelCallError, match="长度上限"):
-        client.complete(
-            [{"role": "user", "content": "hi"}], max_tokens=8192, timeout=180.0
-        )
+        client.complete([{"role": "user", "content": "hi"}], max_tokens=8192, timeout=180.0)
 
 
 class _RecordingClient:
@@ -165,57 +159,68 @@ def test_complete_text_keeps_omitting_parameters_by_default() -> None:
 
 
 def test_protocol_implementations_accept_new_parameters() -> None:
-    """协议扩容后，占位实现也必须接受同一组关键字（接缝一致性）。"""
+    """协议扩容后，真实客户端与单配置直挂客户端都得接受同一组关键字（#46）。"""
     assert isinstance(OpenAICompatibleClient("https://x", "m"), ModelClient)
-    assert isinstance(UnconfiguredModelClient(), ModelClient)
+    reader = ModelConfigReader.__new__(ModelConfigReader)
+    assert isinstance(ModelConfigClient(reader), ModelClient)
 
-    with pytest.raises(NotImplementedError):
-        UnconfiguredModelClient().complete(
-            [{"role": "user", "content": "hi"}], max_tokens=8192, timeout=180.0
+
+def _model_config_client(tmp_path) -> tuple[ModelConfigClient, dict]:
+    """构造读单份配置的真实链路客户端 + 请求抓取器（env 提供配置，不联网）。"""
+    db_path = str(tmp_path / "params.db")
+    init_db(db_path)
+    reader = ModelConfigReader(
+        db_path,
+        InMemoryKeyStore(),
+        env={
+            "THINKFORGE_BASE_URL": "https://api.deepseek.com",
+            "THINKFORGE_API_KEY": fake_key("x"),
+            "THINKFORGE_MODEL": "deepseek-flash",
+        },
+    )
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        captured["timeout"] = dict(request.extensions.get("timeout") or {})
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "ok"}}]},
+            request=request,
         )
 
-
-class _SingleProviderRepository:
-    """只认默认 provider 的仓库替身（不碰数据库）。"""
-
-    def __init__(self) -> None:
-        self._provider = {
-            "name": "DeepSeek 主流程",
-            "base_url": "https://api.deepseek.com",
-            "model_name": "deepseek-flash",
-        }
-
-    def get_default(self) -> dict:
-        return self._provider
-
-    def get_by_id(self, provider_id: int) -> dict:
-        raise AssertionError("本用例不应按下标解析 provider")
-
-
-def test_provider_backed_client_forwards_parameters_to_real_client() -> None:
-    """生产默认客户端这一层也要透传，否则调用方拿不到按次入口。"""
-    scripted = _RecordingClient()
-    provider_backed = ProviderBackedModelClient(
-        _SingleProviderRepository(),
-        InMemoryKeyStore(),
-        _ReturningFactory(scripted),
+    client = ModelConfigClient(
+        reader, http_client=httpx.Client(transport=httpx.MockTransport(handler))
     )
-
-    provider_backed.complete(
-        [{"role": "user", "content": "hi"}], max_tokens=8192, timeout=180.0
-    )
-
-    assert scripted.kwargs["max_tokens"] == 8192
-    assert scripted.kwargs["timeout"] == 180.0
+    return client, captured
 
 
-class _ReturningFactory:
-    """固定返回给定客户端的工厂替身，顺带记下最后一次配置。"""
+def test_model_config_client_forwards_parameters_to_real_client(tmp_path) -> None:
+    """单配置直挂客户端这一层也要透传，否则调用方拿不到按次入口。"""
+    client, captured = _model_config_client(tmp_path)
 
-    def __init__(self, client: ModelClient) -> None:
-        self._client = client
-        self.last_config: ModelClientConfig | None = None
+    client.complete([{"role": "user", "content": "hi"}], max_tokens=8192, timeout=180.0)
 
-    def create(self, config: ModelClientConfig, *, api_key: str | None = None) -> ModelClient:
-        self.last_config = config
-        return self._client
+    assert captured["body"]["max_tokens"] == 8192
+    assert captured["timeout"]["read"] == 180.0
+    # 每次调用现解析配置：模型名来自单份配置，URL 走 base_url
+    assert captured["body"]["model"] == "deepseek-flash"
+
+
+def test_model_config_client_per_call_model_overrides_config(tmp_path) -> None:
+    """按次指定 model 覆盖配置里的对话模型名（拷问/生成可点名模型）。"""
+    client, captured = _model_config_client(tmp_path)
+
+    client.complete([{"role": "user", "content": "hi"}], model="qwen-max")
+
+    assert captured["body"]["model"] == "qwen-max"
+
+
+def test_model_config_client_without_config_is_readable_error(tmp_path) -> None:
+    """什么都没配时抛可读中文错误并指向设置页 / .env，不静默也不裸连。"""
+    db_path = str(tmp_path / "empty.db")
+    init_db(db_path)
+    client = ModelConfigClient(ModelConfigReader(db_path, InMemoryKeyStore(), env={}))
+
+    with pytest.raises(ModelCallError, match="设置页"):
+        client.complete([{"role": "user", "content": "hi"}])

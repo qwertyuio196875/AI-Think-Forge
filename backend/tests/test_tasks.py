@@ -17,7 +17,6 @@ TASK_FIELDS = {
     "kind",
     "title",
     "status",
-    "provider_id",
     "created_at",
     "updated_at",
 }

@@ -1,7 +1,7 @@
 """应用工厂与 ASGI 入口。
 
 - `create_app(db_path=...)` 构建应用，库路径可配置（测试注入临时库）。
-- 启动 lifespan 幂等建表（「应用启动时建表幂等」）+ 首次播种默认模型配置。
+- 启动 lifespan 幂等建表（「应用启动时建表幂等」）+ 旧 provider 表清理迁移（工单 #46）。
 - fake 注入点的默认实例挂在 `app.state`，测试可经 dependency_overrides 替换。
 - 若 `frontend/dist` 存在，则由后端静态托管工作台（一条启动脚本的口径）。
 """
@@ -21,12 +21,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app import config
 from app.api.router import api_router
 from app.db.database import init_db
-from app.db.provider_repository import ProviderRepository
-from app.db.seed import seed_default_providers
+from app.model_config import ModelConfigReader
 from app.providers.embedding_client import ConfiguredEmbeddingClient
 from app.providers.key_store import KeyringKeyStore
-from app.providers.openai_client import HttpModelClientFactory
-from app.providers.provider_backed_client import ProviderBackedModelClient
+from app.providers.model_config_client import ModelConfigClient
 
 
 class SPAStaticFiles(StaticFiles):
@@ -92,7 +90,6 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         init_db(app.state.db_path)
-        seed_default_providers(app.state.db_path)
         yield
 
     app = FastAPI(title=config.APP_NAME, version=config.APP_VERSION, lifespan=lifespan)
@@ -109,21 +106,16 @@ def create_app(
     app.state.db_path = resolved_db_path
     app.state.data_dir = resolved_data_dir
     app.state.templates_dir = resolved_templates_dir
-    app.state.model_client_factory = HttpModelClientFactory()
     app.state.key_store = KeyringKeyStore()
-    # 生产默认模型客户端按「当前默认 provider + 凭据管理器 + 工厂」解析真实客户端，
-    # 而不是恒为未配置占位实现（否则拷问／方案／修订主链路永远调不到模型）。
-    # 测试仍经 `dependency_overrides[get_model_client]` 覆盖该接缝。
-    app.state.model_client = ProviderBackedModelClient(
-        ProviderRepository(app.state.db_path),
-        app.state.key_store,
-        app.state.model_client_factory,
-    )
-    # 嵌入客户端（工单 20）：默认百炼 text-embedding-v4，配置走环境变量
-    # （THINKFORGE_EMBEDDING_API_KEY / _BASE_URL / _MODEL）。**构造期不校验密钥**：
-    # 没配嵌入模型时资料照样入库，只把索引状态记为「索引失败」，检索层据此降级。
-    # 测试经 `dependency_overrides[get_embedding_client]` 注入确定性假向量。
-    app.state.embedding_client = ConfiguredEmbeddingClient()
+    # 工单 #46：单份模型配置（`.env` > 界面保存值 > 空）。模型客户端与嵌入客户端
+    # 共用同一个读取器，每次调用现解析——设置页保存后无需重启即生效。
+    # 测试仍经 `dependency_overrides[get_model_client]` 等接缝覆盖。
+    app.state.model_config_reader = ModelConfigReader(app.state.db_path, app.state.key_store)
+    app.state.model_client = ModelConfigClient(app.state.model_config_reader)
+    # 嵌入客户端（工单 20）：默认百炼 text-embedding-v4，base_url / 密钥复用主配置。
+    # **构造期不校验密钥**：没配嵌入模型时资料照样入库，只把索引状态记为「索引失败」，
+    # 检索层据此降级。测试经 `dependency_overrides[get_embedding_client]` 注入假向量。
+    app.state.embedding_client = ConfiguredEmbeddingClient(app.state.model_config_reader)
 
     app.include_router(api_router, prefix=config.API_PREFIX)
 

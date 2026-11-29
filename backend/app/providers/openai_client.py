@@ -17,8 +17,6 @@ import httpx
 
 from app.providers.model_client import (
     ModelCallError,
-    ModelClient,
-    ModelClientConfig,
     chat_completions_url,
 )
 from app.security.redaction import redact
@@ -119,15 +117,3 @@ class OpenAICompatibleClient:
                 "若反复出现请换用输出上限更高的模型"
             )
         return content
-
-
-class HttpModelClientFactory:
-    """默认工厂：按 provider 配置构造 httpx 直连客户端。"""
-
-    def create(self, config: ModelClientConfig, *, api_key: str | None = None) -> ModelClient:
-        return OpenAICompatibleClient(
-            base_url=config.base_url,
-            model_name=config.model_name,
-            api_key=api_key,
-            timeout_seconds=config.timeout_seconds,
-        )

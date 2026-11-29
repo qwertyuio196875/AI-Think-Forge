@@ -12,16 +12,15 @@ from fastapi import APIRouter, HTTPException, status
 from app.api.deps import (
     MessageRepositoryDep,
     ModelClientDep,
+    ModelConfigReaderDep,
     OpenItemRepositoryDep,
     PlanRepositoryDep,
     PlanRevisionRepositoryDep,
     PlanSectionRepositoryDep,
-    ProviderRepositoryDep,
     RetrievalServiceDep,
     TaskRepositoryDep,
 )
 from app.api.errors import require_task
-from app.db.provider_repository import ProviderRepository
 from app.db.task_repository import TaskRepository
 from app.grilling.frontier import FrontierParseError
 from app.grilling.open_items import (
@@ -82,29 +81,6 @@ def _require_task(task_repository: TaskRepository, task_id: int) -> dict:
     return require_task(task_repository, task_id)
 
 
-def _model_for_task(
-    task: dict, provider_repository: ProviderRepository, model_client
-) -> tuple:
-    """解析任务级模型覆盖：返回（客户端, model_name）。
-
-    - 任务 pin 了 provider：客户端按其配置调用，`model_name` 取该 provider 的；
-    - 未 pin：行为与既有实现一致（默认 provider 的 model_name）；
-    - 测试注入的 fake 没有 `for_task` 时原样使用，保持既有接缝。
-    """
-    provider_id = task.get("provider_id")
-    client = (
-        model_client.for_task(provider_id)
-        if hasattr(model_client, "for_task")
-        else model_client
-    )
-    provider = (
-        provider_repository.get_by_id(provider_id)
-        if provider_id is not None
-        else provider_repository.get_default()
-    )
-    return client, provider["model_name"] if provider is not None else None
-
-
 @router.post(
     "/tasks",
     status_code=status.HTTP_201_CREATED,
@@ -115,27 +91,15 @@ def start_grilling_task(
     task_repository: TaskRepositoryDep,
     message_repository: MessageRepositoryDep,
     open_item_repository: OpenItemRepositoryDep,
-    provider_repository: ProviderRepositoryDep,
+    config_reader: ModelConfigReaderDep,
     model_client: ModelClientDep,
     retrieval: RetrievalServiceDep,
 ) -> GrillingStartResponse:
     """从一句话 / 一段描述发起主题创作，产出第一轮前沿问题集。"""
-    if (
-        payload.provider_id is not None
-        and provider_repository.get_by_id(payload.provider_id) is None
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"模型配置 {payload.provider_id} 不存在，请重新选择",
-        )
+    task_record = task_repository.create("creation", _derive_title(payload.idea))
 
-    task_record = task_repository.create(
-        "creation", _derive_title(payload.idea), provider_id=payload.provider_id
-    )
-
-    client, model_name = _model_for_task(
-        task_record, provider_repository, model_client
-    )
+    # 工单 #46：单份模型配置，model 名从读取器现解析（客户端本身每次调用也自解析）。
+    model_name = config_reader.resolve().model or None
 
     try:
         frontier_round = start_first_round(
@@ -143,7 +107,7 @@ def start_grilling_task(
             idea=payload.idea,
             message_repository=message_repository,
             open_item_repository=open_item_repository,
-            model_client=client,
+            model_client=model_client,
             model_name=model_name,
             retrieval=retrieval,
         )
@@ -187,9 +151,7 @@ def submit_answers(
     if len(frontier) != len(payload.answers):
         raise HTTPException(
             status_code=422,
-            detail=(
-                f"回答数量（{len(payload.answers)}）与前沿问题数量（{len(frontier)}）不一致"
-            ),
+            detail=(f"回答数量（{len(payload.answers)}）与前沿问题数量（{len(frontier)}）不一致"),
         )
 
     for title in skipped_items(frontier, payload.answers):
@@ -220,20 +182,20 @@ def advance(
     message_repository: MessageRepositoryDep,
     open_item_repository: OpenItemRepositoryDep,
     plan_repository: PlanRepositoryDep,
-    provider_repository: ProviderRepositoryDep,
+    config_reader: ModelConfigReaderDep,
     model_client: ModelClientDep,
     retrieval: RetrievalServiceDep,
 ) -> AdvanceResponse:
     """按上一轮回答重算下一轮前沿；前沿为空即收敛并生成结构化方案草稿。"""
-    task = _require_task(task_repository, task_id)
-    client, model_name = _model_for_task(task, provider_repository, model_client)
+    _require_task(task_repository, task_id)
+    model_name = config_reader.resolve().model or None
 
     try:
         outcome = advance_round(
             task_id=task_id,
             message_repository=message_repository,
             open_item_repository=open_item_repository,
-            model_client=client,
+            model_client=model_client,
             plan_repository=plan_repository,
             model_name=model_name,
             retrieval=retrieval,
@@ -327,9 +289,7 @@ def confirm_plan(
         )
 
     # 用**已确认的行**切分（含 confirm 后的状态），避免拿确认前的快照做源。
-    sync_plan_sections(
-        task_id=task_id, plan=confirmed, section_repository=section_repository
-    )
+    sync_plan_sections(task_id=task_id, plan=confirmed, section_repository=section_repository)
     return Plan(**confirmed)
 
 
@@ -346,7 +306,7 @@ def revise(
     plan_repository: PlanRepositoryDep,
     revision_repository: PlanRevisionRepositoryDep,
     section_repository: PlanSectionRepositoryDep,
-    provider_repository: ProviderRepositoryDep,
+    config_reader: ModelConfigReaderDep,
     model_client: ModelClientDep,
 ) -> PlanRevisionResponse:
     """对已生成方案继续对话 → 方案更新，并返回差异提示（哪些部分被改动）。
@@ -358,8 +318,8 @@ def revise(
     （ADR-0006：修订后必须重切，否则下游会按过期目录填充）。重切规则是按标题匹配，
     匹配不上的旧章废弃重建；方案回到 draft 期间清单照旧可读，只是不再代表「已确认」。
     """
-    task = require_task(task_repository, task_id)
-    client, model_name = _model_for_task(task, provider_repository, model_client)
+    require_task(task_repository, task_id)
+    model_name = config_reader.resolve().model or None
 
     try:
         outcome = revise_plan(
@@ -369,7 +329,7 @@ def revise(
             open_item_repository=open_item_repository,
             plan_repository=plan_repository,
             revision_repository=revision_repository,
-            model_client=client,
+            model_client=model_client,
             model_name=model_name,
         )
     except PlanRevisionError as exc:
@@ -401,9 +361,7 @@ def list_revisions(
 ) -> PlanRevisionListResponse:
     """读取方案的修订历史（旧版本留痕，可逐条回查）。"""
     _require_task(task_repository, task_id)
-    items = [
-        PlanRevision(**record) for record in revision_repository.list_for_task(task_id)
-    ]
+    items = [PlanRevision(**record) for record in revision_repository.list_for_task(task_id)]
     return PlanRevisionListResponse(items=items, total=len(items))
 
 

@@ -60,6 +60,11 @@ def test_start_creates_task_and_first_round_frontier(
             ("篇幅", "期望多长？", "10 页以内"),
         )
     )
+    # 单份模型配置保存后立即生效（工单 #46：无需重启）
+    grilling_client.put(
+        "/api/settings/model",
+        json={"model": "qwen-plus", "base_url": "https://x.test/v1"},
+    )
 
     response = grilling_client.post("/api/grilling/tasks", json={"idea": IDEA})
 
@@ -76,8 +81,8 @@ def test_start_creates_task_and_first_round_frontier(
     assert len({q["title"] for q in frontier}) == len(frontier)
     # 每题必须带推荐答案
     assert all(q["recommended_answer"].strip() for q in frontier)
-    # 模型名走默认 provider（DeepSeek 主流程播种值）
-    assert scripted_model_client.calls[0]["model"] == "deepseek-flash"
+    # 模型名来自单份模型配置的读取器（路由现解析）
+    assert scripted_model_client.calls[0]["model"] == "qwen-plus"
 
 
 def test_prompt_rendering_contains_user_known_input(
@@ -89,9 +94,7 @@ def test_prompt_rendering_contains_user_known_input(
     grilling_client.post("/api/grilling/tasks", json={"idea": IDEA})
 
     sent = " ".join(
-        message["content"]
-        for call in scripted_model_client.calls
-        for message in call["messages"]
+        message["content"] for call in scripted_model_client.calls for message in call["messages"]
     )
     assert IDEA in sent
     assert "已知信息" in sent

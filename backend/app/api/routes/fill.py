@@ -41,10 +41,10 @@ from app.api.deps import (
     FillTaskRepositoryDep,
     GenerationRepositoryDep,
     ModelClientDep,
+    ModelConfigReaderDep,
     OpenItemRepositoryDep,
     PlanRepositoryDep,
     PlanSectionRepositoryDep,
-    ProviderRepositoryDep,
     RetrievalServiceDep,
     TaskRepositoryDep,
     TemplatesDirDep,
@@ -73,7 +73,6 @@ from app.models.fill import (
     SerialFillResponse,
 )
 from app.providers.model_client import ModelCallError
-from app.providers.task_model import model_for_task
 from app.sections.service import to_section_items
 
 router = APIRouter(prefix="/tasks", tags=["fill"])
@@ -184,9 +183,7 @@ def preview_references(
     rows = section_repository.list_for_plan(plan["id"])
     ensure_sections_exist(rows)
 
-    cards, status_payload = preview_section_references(
-        rows=rows, seq=seq, retrieval=retrieval
-    )
+    cards, status_payload = preview_section_references(rows=rows, seq=seq, retrieval=retrieval)
     return SectionReferencesResponse(
         task_id=task_id, seq=seq, cards=cards, retrieval_status=status_payload
     )
@@ -202,7 +199,7 @@ def fill_section(
     section_repository: PlanSectionRepositoryDep,
     fill_repository: FillTaskRepositoryDep,
     generation_repository: GenerationRepositoryDep,
-    provider_repository: ProviderRepositoryDep,
+    config_reader: ModelConfigReaderDep,
     model_client: ModelClientDep,
     data_dir: DataDirDep,
     templates_dir: TemplatesDirDep,
@@ -224,15 +221,15 @@ def fill_section(
         task_id, task_repository, plan_repository, open_item_repository, purpose="fill"
     )
 
-    task = task_repository.get(task_id) or {}
-    client, model_name = model_for_task(task, provider_repository, model_client)
+    # 工单 #46：单份模型配置，model 名从读取器现解析（客户端每调用自解析）。
+    model_name = config_reader.resolve().model or None
 
     try:
         outcome = write_section(
             task_id=task_id,
             plan=plan,
             seq=seq,
-            model_client=client,
+            model_client=model_client,
             model_name=model_name,
             section_repository=section_repository,
             fill_repository=fill_repository,
@@ -264,7 +261,7 @@ def run_fill(
     section_repository: PlanSectionRepositoryDep,
     fill_repository: FillTaskRepositoryDep,
     generation_repository: GenerationRepositoryDep,
-    provider_repository: ProviderRepositoryDep,
+    config_reader: ModelConfigReaderDep,
     model_client: ModelClientDep,
     data_dir: DataDirDep,
     templates_dir: TemplatesDirDep,
@@ -283,13 +280,13 @@ def run_fill(
         task_id, task_repository, plan_repository, open_item_repository, purpose="fill"
     )
 
-    task = task_repository.get(task_id) or {}
-    client, model_name = model_for_task(task, provider_repository, model_client)
+    # 工单 #46：单份模型配置，model 名从读取器现解析（客户端每调用自解析）。
+    model_name = config_reader.resolve().model or None
 
     outcome = run_serial_fill(
         task_id=task_id,
         plan=plan,
-        model_client=client,
+        model_client=model_client,
         model_name=model_name,
         section_repository=section_repository,
         fill_repository=fill_repository,
@@ -378,9 +375,7 @@ def cancel_fill(
     )
 
 
-@router.post(
-    "/{task_id}/sections/{seq}/rewrite", response_model=SectionRewriteResponse
-)
+@router.post("/{task_id}/sections/{seq}/rewrite", response_model=SectionRewriteResponse)
 def rewrite_task_section(
     task_id: int,
     seq: int,
@@ -389,7 +384,7 @@ def rewrite_task_section(
     open_item_repository: OpenItemRepositoryDep,
     section_repository: PlanSectionRepositoryDep,
     generation_repository: GenerationRepositoryDep,
-    provider_repository: ProviderRepositoryDep,
+    config_reader: ModelConfigReaderDep,
     model_client: ModelClientDep,
     data_dir: DataDirDep,
     templates_dir: TemplatesDirDep,
@@ -412,14 +407,14 @@ def rewrite_task_section(
         task_id, task_repository, plan_repository, open_item_repository, purpose="fill"
     )
 
-    task = task_repository.get(task_id) or {}
-    client, model_name = model_for_task(task, provider_repository, model_client)
+    # 工单 #46：单份模型配置，model 名从读取器现解析（客户端每调用自解析）。
+    model_name = config_reader.resolve().model or None
 
     outcome = rewrite_section(
         task_id=task_id,
         plan=plan,
         seq=seq,
-        model_client=client,
+        model_client=model_client,
         model_name=model_name,
         section_repository=section_repository,
         generation_repository=generation_repository,

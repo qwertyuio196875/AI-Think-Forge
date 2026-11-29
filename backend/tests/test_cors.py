@@ -16,7 +16,7 @@ DISALLOWED_ORIGIN = "http://evil.example"
 def test_preflight_from_dev_origin_is_allowed(client: TestClient) -> None:
     """5173 源的预检被放行，回该来源的 allow-origin。"""
     response = client.options(
-        "/api/providers",
+        "/api/settings/model",
         headers={
             "Origin": "http://localhost:5173",
             "Access-Control-Request-Method": "POST",
@@ -31,7 +31,7 @@ def test_preflight_from_dev_origin_is_allowed(client: TestClient) -> None:
 def test_actual_request_from_dev_origins_has_allow_origin(client: TestClient) -> None:
     """两个本机开发源的实际请求都带 allow-origin。"""
     for origin in ALLOWED_ORIGINS:
-        response = client.get("/api/providers", headers={"Origin": origin})
+        response = client.get("/api/settings/model", headers={"Origin": origin})
 
         assert response.status_code == 200
         assert response.headers.get("access-control-allow-origin") == origin
@@ -39,7 +39,7 @@ def test_actual_request_from_dev_origins_has_allow_origin(client: TestClient) ->
 
 def test_disallowed_origin_gets_no_allow_origin_header(client: TestClient) -> None:
     """未在允许列表的来源拿不到 allow-origin。"""
-    response = client.get("/api/providers", headers={"Origin": DISALLOWED_ORIGIN})
+    response = client.get("/api/settings/model", headers={"Origin": DISALLOWED_ORIGIN})
 
     assert response.status_code == 200
     assert "access-control-allow-origin" not in response.headers
@@ -48,7 +48,7 @@ def test_disallowed_origin_gets_no_allow_origin_header(client: TestClient) -> No
 def test_disallowed_origin_preflight_is_not_allowed(client: TestClient) -> None:
     """未在允许列表的来源预检同样不被放行。"""
     response = client.options(
-        "/api/providers",
+        "/api/settings/model",
         headers={"Origin": DISALLOWED_ORIGIN, "Access-Control-Request-Method": "POST"},
     )
 
@@ -57,6 +57,6 @@ def test_disallowed_origin_preflight_is_not_allowed(client: TestClient) -> None:
 
 def test_cors_never_uses_wildcard(client: TestClient) -> None:
     """绝不用通配来源。"""
-    response = client.get("/api/providers", headers={"Origin": "http://localhost:5173"})
+    response = client.get("/api/settings/model", headers={"Origin": "http://localhost:5173"})
 
     assert response.headers["access-control-allow-origin"] != "*"

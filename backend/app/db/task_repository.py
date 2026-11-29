@@ -29,18 +29,16 @@ class TaskRepository:
     def __init__(self, db_path: str | Path) -> None:
         self._db_path = str(db_path)
 
-    def create(
-        self, kind: str, title: str | None, provider_id: int | None = None
-    ) -> dict:
-        """新建任务，初始状态 in_progress；可带任务级模型覆盖。"""
+    def create(self, kind: str, title: str | None) -> dict:
+        """新建任务，初始状态 in_progress。"""
         now = utcnow_iso()
         with connect(self._db_path) as connection:
             cursor = connection.execute(
                 """
-                INSERT INTO tasks (kind, title, provider_id, status, created_at, updated_at)
-                VALUES (?, ?, ?, 'in_progress', ?, ?)
+                INSERT INTO tasks (kind, title, status, created_at, updated_at)
+                VALUES (?, ?, 'in_progress', ?, ?)
                 """,
-                (kind, title, provider_id, now, now),
+                (kind, title, now, now),
             )
             connection.commit()
             row = connection.execute(
@@ -168,25 +166,7 @@ class TaskRepository:
                 (status, utcnow_iso(), task_id),
             )
             connection.commit()
-            row = connection.execute(
-                "SELECT * FROM tasks WHERE id = ?", (task_id,)
-            ).fetchone()
-        return dict(row) if row is not None else None
-
-    def set_provider_id(self, task_id: int, provider_id: int | None) -> dict | None:
-        """设置 / 清除任务级模型覆盖；不存在返回 None。
-
-        `provider_id=None` 表示回到默认 provider（不删任务、不改其它字段）。
-        """
-        with connect(self._db_path) as connection:
-            connection.execute(
-                "UPDATE tasks SET provider_id = ?, updated_at = ? WHERE id = ?",
-                (provider_id, utcnow_iso(), task_id),
-            )
-            connection.commit()
-            row = connection.execute(
-                "SELECT * FROM tasks WHERE id = ?", (task_id,)
-            ).fetchone()
+            row = connection.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         return dict(row) if row is not None else None
 
     def mark_deleted(self, task_id: int) -> dict | None:
@@ -208,7 +188,5 @@ class TaskRepository:
                 (now, now, task_id),
             )
             connection.commit()
-            row = connection.execute(
-                "SELECT * FROM tasks WHERE id = ?", (task_id,)
-            ).fetchone()
+            row = connection.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         return dict(row) if row is not None else None

@@ -5,7 +5,8 @@
 「失败后怎么记状态、怎么降级检索」留给路由与检索层决定。
 
 默认百炼 `text-embedding-v4`（OpenAI 兼容），与模型客户端同一套写法：
-httpx 直连、`MockTransport` 可注入、密钥只从环境变量读、日志一律脱敏。
+httpx 直连、`MockTransport` 可注入、配置统一来自 `app.model_config`
+（`.env` > 界面保存值）、日志一律脱敏。
 `embedding_client` 是**第三个 fake 注入点**：测试经 `dependency_overrides`
 注入确定性假向量，**绝不真调外网**。
 
@@ -18,13 +19,15 @@ httpx 直连、`MockTransport` 可注入、密钥只从环境变量读、日志�
 from __future__ import annotations
 
 import logging
-import os
-from collections.abc import Mapping, Sequence
-from typing import Protocol, runtime_checkable
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import httpx
 
 from app.security.redaction import redact
+
+if TYPE_CHECKING:
+    from app.model_config import ModelConfigReader
 
 logger = logging.getLogger(__name__)
 
@@ -37,14 +40,14 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 # 后续改序列化方式（如换成二进制/量化）靠它区分新旧数据。
 VECTOR_FORMAT_VERSION = "v1"
 
-BASE_URL_ENV_VAR = "THINKFORGE_EMBEDDING_BASE_URL"
-MODEL_ENV_VAR = "THINKFORGE_EMBEDDING_MODEL"
-API_KEY_ENV_VAR = "THINKFORGE_EMBEDDING_API_KEY"
+# 统一后的环境变量名：THINKFORGE_EMBEDDING_BASE_URL / _API_KEY 已废弃
+# （嵌入与对话共用一份 base_url / 密钥，见 `app.model_config`）。
+DEFAULT_MODEL_ENV_HINT = "THINKFORGE_EMBEDDING_MODEL"
 
-# 未配置时的可读原因：告诉用户该设哪个变量、没设会怎样（降级而非报错崩掉）。
+# 未配置时的可读原因：告诉用户去哪配、没配会怎样（降级而非报错崩掉）。
 NO_API_KEY_MESSAGE = (
-    "尚未配置嵌入模型：请设置环境变量 "
-    f"{API_KEY_ENV_VAR}（默认 {DEFAULT_MODEL_NAME}）；"
+    "尚未配置嵌入模型：请在设置页或 .env（THINKFORGE_API_KEY，可选 "
+    f"{DEFAULT_MODEL_ENV_HINT}，默认 {DEFAULT_MODEL_NAME}）配置；"
     "未配置时资料仍会入库，检索降级为关键词"
 )
 
@@ -72,9 +75,7 @@ class EmbeddingClient(Protocol):
     model_name: str
     version: str
 
-    def embed(
-        self, texts: Sequence[str], *, timeout: float | None = None
-    ) -> list[list[float]]:
+    def embed(self, texts: Sequence[str], *, timeout: float | None = None) -> list[list[float]]:
         """把一批文本编码成向量，顺序与输入一一对应。"""
         ...
 
@@ -105,9 +106,7 @@ class OpenAICompatibleEmbeddingClient:
         # 注入 httpx.Client 仅用于测试（MockTransport）；生产自建短生命周期客户端。
         self._http_client = http_client
 
-    def embed(
-        self, texts: Sequence[str], *, timeout: float | None = None
-    ) -> list[list[float]]:
+    def embed(self, texts: Sequence[str], *, timeout: float | None = None) -> list[list[float]]:
         """一次请求编码整批文本；空批次直接返回，不白花一次调用。"""
         items = list(texts)
         if not items:
@@ -145,7 +144,9 @@ class OpenAICompatibleEmbeddingClient:
             ) from exc
         except (httpx.HTTPError, OSError) as exc:
             logger.warning("嵌入调用失败 url=%s error=%s", url, redact(str(exc), self._api_key))
-            raise EmbeddingCallError(f"嵌入模型调用失败：{redact(str(exc), self._api_key)}") from exc
+            raise EmbeddingCallError(
+                f"嵌入模型调用失败：{redact(str(exc), self._api_key)}"
+            ) from exc
         finally:
             if self._http_client is None:
                 http.close()
@@ -189,43 +190,39 @@ def _ensure_same_dimensions(vectors: list[list[float]]) -> None:
 
 
 class ConfiguredEmbeddingClient:
-    """按环境变量构造真实嵌入客户端；**调用时**读配置，改配置无需重启。
+    """按单份模型配置构造真实嵌入客户端；**调用时**解析，保存后无需重启。
 
-    构造期不校验密钥：应用启动时还没配嵌入模型是正常状态（资料照样能入库、
-    检索降级），等到真要嵌入时再抛出可读原因，由路由记成「索引失败」。
+    base_url / api_key 与对话模型共用同一份配置（`ModelConfigReader`：
+    `.env` > 界面保存值 > 空）。构造期不校验密钥：应用启动时还没配嵌入模型是
+    正常状态（资料照样能入库、检索降级），真要嵌入时再抛可读原因。
     """
 
     def __init__(
         self,
+        reader: ModelConfigReader,
         *,
-        env: Mapping[str, str] | None = None,
         http_client: httpx.Client | None = None,
     ) -> None:
-        self._env = env
+        self._reader = reader
         self._http_client = http_client
-
-    def _settings(self) -> Mapping[str, str]:
-        return self._env if self._env is not None else os.environ
 
     @property
     def model_name(self) -> str:
-        return self._settings().get(MODEL_ENV_VAR) or DEFAULT_MODEL_NAME
+        return self._reader.resolve().embedding_model or DEFAULT_MODEL_NAME
 
     @property
     def version(self) -> str:
         return VECTOR_FORMAT_VERSION
 
-    def embed(
-        self, texts: Sequence[str], *, timeout: float | None = None
-    ) -> list[list[float]]:
+    def embed(self, texts: Sequence[str], *, timeout: float | None = None) -> list[list[float]]:
         if not texts:
             return []
-        settings = self._settings()
-        api_key = (settings.get(API_KEY_ENV_VAR) or "").strip()
+        config = self._reader.resolve()
+        api_key = (config.api_key or "").strip()
         if not api_key:
             raise EmbeddingCallError(NO_API_KEY_MESSAGE)
         client = OpenAICompatibleEmbeddingClient(
-            base_url=settings.get(BASE_URL_ENV_VAR) or DEFAULT_BASE_URL,
+            base_url=config.base_url or DEFAULT_BASE_URL,
             model_name=self.model_name,
             api_key=api_key,
             timeout_seconds=DEFAULT_TIMEOUT_SECONDS,

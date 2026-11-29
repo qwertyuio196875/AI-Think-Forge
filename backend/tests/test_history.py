@@ -18,11 +18,12 @@ import sqlite3
 from pathlib import Path
 
 import httpx
-from fakes import ScriptedModelClient
+from fakes import InMemoryKeyStore, ScriptedModelClient
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_model_client
+from app.api.deps import get_key_store, get_model_client
 from app.main import create_app
+from app.model_config import ModelConfigReader
 
 IDEA = "帮我准备一份面向新员工的产品培训"
 
@@ -144,8 +145,7 @@ def test_history_excludes_deleted_tasks_and_survives_restart(
     assert before["total"] == 1
 
     assert (
-        grilling_client.delete(f"/api/tasks/{task_id}", params={"confirm": True}).status_code
-        == 200
+        grilling_client.delete(f"/api/tasks/{task_id}", params={"confirm": True}).status_code == 200
     )
 
     with TestClient(create_app(db_path=db_path, mount_frontend=False)) as rebuilt:
@@ -205,8 +205,18 @@ def test_resume_stuck_mid_grilling_after_rebuilding_client(
     )
     resumed_app = create_app(db_path=db_path, mount_frontend=False)
     resumed_app.dependency_overrides[get_model_client] = lambda: resumed_model
+    resumed_app.dependency_overrides[get_key_store] = lambda: InMemoryKeyStore()
+    # 与 conftest 同款：测试里读配置要与真实 .env / 系统凭据管理器隔离。
+    resumed_app.state.model_config_reader = ModelConfigReader(
+        str(db_path), InMemoryKeyStore(), env={}
+    )
 
     with TestClient(resumed_app) as resumed:
+        # 工单 #46：模型名来自单份配置——重建后从保存值续上，无需重启。
+        resumed.put(
+            "/api/settings/model",
+            json={"model": "qwen-plus", "base_url": "https://resume.test/v1"},
+        )
         detail = resumed.get(f"/api/history/{task_id}").json()
         assert detail["awaiting"] == "answers"
         assert detail["pending_round"]["round_no"] == 1
@@ -221,7 +231,7 @@ def test_resume_stuck_mid_grilling_after_rebuilding_client(
 
     assert advanced.status_code == 200
     assert advanced.json()["next_round"]["round_no"] == 2
-    assert resumed_model.calls[0]["model"] == "deepseek-flash"
+    assert resumed_model.calls[0]["model"] == "qwen-plus"
 
 
 def test_history_detail_advances_from_answered_round_to_plan_confirmation(
@@ -432,10 +442,22 @@ def test_deletion_impact_counts_existing_deliverable_files(
             "INSERT INTO generations (task_id, plan_id, format, file_path, template_used, "
             "created_at) VALUES (?, ?, ?, ?, ?, ?)",
             [
-                (task_id, 1, "docx", "data/deliverables/a.docx",
-                 "_builtin/minimal-default.docx", "2026-10-19T00:00:00+00:00"),
-                (task_id, 1, "markdown", "data/deliverables/a.md", "plain-text",
-                 "2026-10-19T00:00:00+00:00"),
+                (
+                    task_id,
+                    1,
+                    "docx",
+                    "data/deliverables/a.docx",
+                    "_builtin/minimal-default.docx",
+                    "2026-10-19T00:00:00+00:00",
+                ),
+                (
+                    task_id,
+                    1,
+                    "markdown",
+                    "data/deliverables/a.md",
+                    "plain-text",
+                    "2026-10-19T00:00:00+00:00",
+                ),
             ],
         )
         connection.commit()
@@ -517,8 +539,7 @@ def test_failed_advance_keeps_dialogue_and_open_items_then_retries(
     # 已保存的对话与待确认事项一条不少
     assert grilling_client.get(f"/api/grilling/tasks/{task_id}/dialogue").json() == dialogue_before
     assert (
-        grilling_client.get(f"/api/grilling/tasks/{task_id}/open-items").json()
-        == open_items_before
+        grilling_client.get(f"/api/grilling/tasks/{task_id}/open-items").json() == open_items_before
     )
     # 失败没有产出半成品方案
     assert grilling_client.get(f"/api/grilling/tasks/{task_id}/plan").status_code == 404

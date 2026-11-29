@@ -1,7 +1,8 @@
 """SQLite 连接管理与建表。
 
-TB-0 落地 `tasks` 表最小集；TB-1 追加 `providers`（模型配置非敏感字段）与
-`settings`（应用设置项）；TB-2 追加 `messages`（对话轮次）；TB-3 追加 `plans`
+TB-0 落地 `tasks` 表最小集；TB-1 追加
+`settings`（应用设置项；工单 #46 起存单份模型配置的保存值，旧 `providers`
+表已删，见 `_drop_provider_legacy`）；TB-2 追加 `messages`（对话轮次）；TB-3 追加 `plans`
 （结构化方案，draft/confirmed）；TB-4 追加 `open_items`（待确认事项）与
 `plan_revisions`（方案版本记录）；TB-10 给 `tasks` 补 `deleted_at`（删除留痕）与
 历史查询索引；TB-5 追加 `generations`（成品记录，含本次实际所用模板）。
@@ -47,8 +48,6 @@ CREATE TABLE IF NOT EXISTS tasks (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     kind        TEXT NOT NULL CHECK (kind IN ('creation')),
     title       TEXT,
-    -- 任务级模型覆盖（US23）：为空表示沿用默认 provider；删除 provider 不影响已建任务。
-    provider_id INTEGER,
     status      TEXT NOT NULL DEFAULT 'in_progress'
                 CHECK (status IN ('in_progress', 'completed', 'deleted')),
     created_at  TEXT NOT NULL,
@@ -59,18 +58,8 @@ CREATE TABLE IF NOT EXISTS tasks (
 -- 历史查询用索引：分类 / 状态过滤 + 按 id 倒序（最近任务在前）分页。
 CREATE INDEX IF NOT EXISTS idx_tasks_kind_status_id ON tasks (kind, status, id);
 
--- 模型配置（服务商）非敏感字段。`kind` 仅为角色标签（turbo/plus/max，可空）。
--- 注意：本表不含任何密钥列；密钥只进 Windows 凭据管理器。
-CREATE TABLE IF NOT EXISTS providers (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    name       TEXT NOT NULL UNIQUE,
-    base_url   TEXT NOT NULL,
-    model_name TEXT NOT NULL,
-    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
-    kind       TEXT CHECK (kind IN ('turbo', 'plus', 'max'))
-);
-
--- 应用设置项（key-value），如默认播种标记。
+-- 应用设置项（key-value）：工单 #46 起存单份模型配置的非敏感保存值
+-- （`model_config.base_url` / `.model` / `.embedding_model`）。密钥不落库。
 CREATE TABLE IF NOT EXISTS settings (
     key        TEXT PRIMARY KEY,
     value      TEXT
@@ -357,38 +346,56 @@ def init_db(db_path: str | Path) -> None:
 # 下面各闭包里；`_migrate` 只做存在性探测（pragma_table_info(?) 参数化）与执行。
 MIGRATION_COLUMNS: list[tuple[str, str, Callable[[sqlite3.Connection], None]]] = [
     # (表名, 列名, 执行补列的闭包)；列名同时用于 pragma_table_info 探测是否已存在。
-    # TB-10：删除留痕；US23：任务级模型覆盖。
-    ("tasks", "deleted_at",
-     lambda c: c.execute("ALTER TABLE tasks ADD COLUMN deleted_at TEXT")),
-    ("tasks", "provider_id",
-     lambda c: c.execute("ALTER TABLE tasks ADD COLUMN provider_id INTEGER")),
+    # TB-10：删除留痕。
+    ("tasks", "deleted_at", lambda c: c.execute("ALTER TABLE tasks ADD COLUMN deleted_at TEXT")),
     # TB-8：文档补「解析器标识」（工单 43 起知识库摄入用检索侧解析：
     # python-docx / plain-text / markdown；旧库历史行可能仍持 pypdf / python-pptx 旧值）。
-    ("documents", "parser",
-     lambda c: c.execute("ALTER TABLE documents ADD COLUMN parser TEXT")),
+    ("documents", "parser", lambda c: c.execute("ALTER TABLE documents ADD COLUMN parser TEXT")),
     # 工单 19：知识库资料的索引状态（来源表复用，靠 task_id 为空判定归属）。
-    ("sources", "index_status",
-     lambda c: c.execute(
-         "ALTER TABLE sources ADD COLUMN index_status TEXT NOT NULL DEFAULT 'stored'")),
-    ("sources", "index_message",
-     lambda c: c.execute("ALTER TABLE sources ADD COLUMN index_message TEXT")),
-    ("sources", "indexed_at",
-     lambda c: c.execute("ALTER TABLE sources ADD COLUMN indexed_at TEXT")),
+    (
+        "sources",
+        "index_status",
+        lambda c: c.execute(
+            "ALTER TABLE sources ADD COLUMN index_status TEXT NOT NULL DEFAULT 'stored'"
+        ),
+    ),
+    (
+        "sources",
+        "index_message",
+        lambda c: c.execute("ALTER TABLE sources ADD COLUMN index_message TEXT"),
+    ),
+    (
+        "sources",
+        "indexed_at",
+        lambda c: c.execute("ALTER TABLE sources ADD COLUMN indexed_at TEXT"),
+    ),
     # 工单 10：成品来源（正文成品 / 大纲导出）。既有库补列时缺省 outline，
     # 行为与补列前完全一致（既有成品本来就都是大纲导出）。
-    ("generations", "source",
-     lambda c: c.execute(
-         "ALTER TABLE generations ADD COLUMN source TEXT NOT NULL DEFAULT 'outline'")),
+    (
+        "generations",
+        "source",
+        lambda c: c.execute(
+            "ALTER TABLE generations ADD COLUMN source TEXT NOT NULL DEFAULT 'outline'"
+        ),
+    ),
     # 工单 13：填充中断标记。既有库里的历史填充记录都是「没请求过中断」，
     # 补列缺省 0 与补列前语义一致。
-    ("fill_tasks", "cancel_requested",
-     lambda c: c.execute(
-         "ALTER TABLE fill_tasks ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0")),
+    (
+        "fill_tasks",
+        "cancel_requested",
+        lambda c: c.execute(
+            "ALTER TABLE fill_tasks ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0"
+        ),
+    ),
     # 工单 24：本章实际采用的引用片段。既有章节都是「填充阶段引入前」的，引用为空串
     # 表示「没用过知识库资料」，与补列前语义一致。
-    ("plan_sections", "references_json",
-     lambda c: c.execute(
-         "ALTER TABLE plan_sections ADD COLUMN references_json TEXT NOT NULL DEFAULT ''")),
+    (
+        "plan_sections",
+        "references_json",
+        lambda c: c.execute(
+            "ALTER TABLE plan_sections ADD COLUMN references_json TEXT NOT NULL DEFAULT ''"
+        ),
+    ),
 ]
 
 
@@ -404,6 +411,24 @@ def _migrate(connection: sqlite3.Connection) -> None:
         if column not in existing:
             apply_column(connection)
     _narrow_generations_format_check(connection)
+    _drop_provider_legacy(connection)
+
+
+def _drop_provider_legacy(connection: sqlite3.Connection) -> None:
+    """工单 #46：多供应商体系收口为单份模型配置，清理旧库残留（幂等）。
+
+    - `providers` 表整删（新库已不建，旧库在这里 DROP）；
+    - `settings.providers_seeded_v1` 播种标记删除；
+    - `tasks.provider_id` 列删除（先探测列是否存在，SQLite 3.35+ 支持 DROP COLUMN）。
+    """
+    connection.execute("DROP TABLE IF EXISTS providers")
+    connection.execute("DELETE FROM settings WHERE key = 'providers_seeded_v1'")
+    columns = {
+        row["name"]
+        for row in connection.execute("SELECT name FROM pragma_table_info('tasks')").fetchall()
+    }
+    if "provider_id" in columns:
+        connection.execute("ALTER TABLE tasks DROP COLUMN provider_id")
 
 
 def _narrow_generations_format_check(connection: sqlite3.Connection) -> None:

@@ -14,8 +14,8 @@ import httpx
 import pytest
 from fakes import fake_key
 
-from app.providers.model_client import ModelCallError, ModelClient, ModelClientConfig
-from app.providers.openai_client import HttpModelClientFactory, OpenAICompatibleClient
+from app.providers.model_client import ModelCallError, ModelClient
+from app.providers.openai_client import OpenAICompatibleClient
 
 
 def _make_client(handler, **overrides: Any) -> OpenAICompatibleClient:
@@ -33,7 +33,9 @@ def _make_client(handler, **overrides: Any) -> OpenAICompatibleClient:
 
 def test_implements_model_client_protocol() -> None:
     """真实客户端满足 TB-0 定义的 ModelClient Protocol。"""
-    client = OpenAICompatibleClient(base_url="https://api.deepseek.com", model_name="deepseek-flash")
+    client = OpenAICompatibleClient(
+        base_url="https://api.deepseek.com", model_name="deepseek-flash"
+    )
 
     assert isinstance(client, ModelClient)
 
@@ -75,7 +77,9 @@ def test_complete_without_api_key_sends_no_authorization() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured["auth"] = request.headers.get("authorization")
-        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]}, request=request)
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "ok"}}]}, request=request
+        )
 
     _make_client(handler, api_key=None).complete([{"role": "user", "content": "hi"}])
 
@@ -88,7 +92,9 @@ def test_complete_honours_model_override() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured["body"] = json.loads(request.content)
-        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]}, request=request)
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "ok"}}]}, request=request
+        )
 
     _make_client(handler).complete([{"role": "user", "content": "hi"}], model="deepseek-v4-pro")
 
@@ -142,7 +148,12 @@ def test_error_log_redacts_api_key(caplog: pytest.LogCaptureFixture) -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.dumps(
-            {"error": {"message": f"Your api key: {secret} is invalid", "type": "authentication_error"}}
+            {
+                "error": {
+                    "message": f"Your api key: {secret} is invalid",
+                    "type": "authentication_error",
+                }
+            }
         )
         return httpx.Response(401, text=body, request=request)
 
@@ -172,14 +183,3 @@ def test_network_error_log_redacts_api_key(caplog: pytest.LogCaptureFixture) -> 
         _make_client(handler, api_key=secret).complete([{"role": "user", "content": "hi"}])
 
     assert secret not in caplog.text
-
-
-def test_default_factory_builds_openai_compatible_client() -> None:
-    """默认工厂按 provider 配置构造 httpx 直连客户端。"""
-    client = HttpModelClientFactory().create(
-        ModelClientConfig(base_url="https://api.deepseek.com", model_name="deepseek-flash"),
-        api_key=fake_key("1"),
-    )
-
-    assert isinstance(client, OpenAICompatibleClient)
-    assert client.model_name == "deepseek-flash"

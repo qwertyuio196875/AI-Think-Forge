@@ -1,7 +1,9 @@
 """FastAPI 依赖注入位置。
 
-业务依赖（任务仓库、模型配置仓库、密钥库、模型客户端、嵌入客户端）
+业务依赖（任务仓库、密钥库、模型配置读取器、模型客户端、嵌入客户端）
 集中在此声明，测试用 `app.dependency_overrides[<函数>]` 替换即可注入替身。
+工单 #46：多供应商体系收口为单份模型配置（`app.model_config`），
+`ProviderRepository` 与 `ProviderModelClientFactory` 依赖随之删除。
 ADR-0007（工单 #45）：页面规划 / 模板登记仓库与 PPT 截图 / PDF 打印渲染器
 随对应功能切除，不再提供这些依赖。
 """
@@ -10,6 +12,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
+import httpx
 from fastapi import Depends, Request
 
 from app.db.embedding_repository import EmbeddingRepository
@@ -21,11 +24,11 @@ from app.db.open_item_repository import OpenItemRepository
 from app.db.plan_repository import PlanRepository
 from app.db.plan_revision_repository import PlanRevisionRepository
 from app.db.plan_section_repository import PlanSectionRepository
-from app.db.provider_repository import ProviderRepository
 from app.db.task_repository import TaskRepository
+from app.model_config import ModelConfigReader
 from app.providers.embedding_client import EmbeddingClient
 from app.providers.key_store import KeyStore
-from app.providers.model_client import ModelClient, ProviderModelClientFactory
+from app.providers.model_client import ModelClient
 from app.retrieval.service import RetrievalService
 
 
@@ -47,11 +50,6 @@ def get_templates_dir(request: Request) -> str:
 def get_task_repository(db_path: str = Depends(get_db_path)) -> TaskRepository:
     """任务仓库依赖。"""
     return TaskRepository(db_path)
-
-
-def get_provider_repository(db_path: str = Depends(get_db_path)) -> ProviderRepository:
-    """模型配置仓库依赖。"""
-    return ProviderRepository(db_path)
 
 
 def get_message_repository(db_path: str = Depends(get_db_path)) -> MessageRepository:
@@ -111,16 +109,25 @@ def get_model_client(request: Request) -> ModelClient:
     return request.app.state.model_client
 
 
-def get_model_client_factory(request: Request) -> ProviderModelClientFactory:
-    """按 provider 配置构造模型客户端的工厂依赖（连接测试使用）。"""
-    return request.app.state.model_client_factory
+def get_model_config_reader(request: Request) -> ModelConfigReader:
+    """模型配置读取器依赖（`.env` > 界面保存值 > 空，每字段现解析）。"""
+    return request.app.state.model_config_reader
+
+
+def get_model_test_http_client(request: Request) -> httpx.Client | None:
+    """连接测试的 httpx 客户端注入接缝（默认 None＝真实连接）。
+
+    测试在 `app.state.model_test_http_client` 放 MockTransport 客户端，
+    保证 `POST /api/settings/model/test` 在进程内可测、不出网。
+    """
+    return getattr(request.app.state, "model_test_http_client", None)
 
 
 def get_embedding_client(request: Request) -> EmbeddingClient:
     """嵌入客户端依赖（fake 注入点 3）。
 
-    生产默认是按环境变量构造的百炼客户端；测试注入确定性假向量，
-    **绝不让普通测试真的调外部嵌入服务**。
+    生产默认按单份模型配置构造百炼客户端（保存后无需重启）；
+    测试注入确定性假向量，**绝不让普通测试真的调外部嵌入服务**。
     """
     return request.app.state.embedding_client
 
@@ -138,26 +145,17 @@ def get_retrieval_service(
     嵌入客户端从 `request.app.state` 直接取（与 `get_embedding_client` 同一个来源），
     这样本函数只需要一个 `Depends`，不必为第二个依赖再写一次默认参数。
     """
-    return RetrievalService(
-        db_path=db_path, embedding_client=request.app.state.embedding_client
-    )
+    return RetrievalService(db_path=db_path, embedding_client=request.app.state.embedding_client)
 
 
 # Annotated 别名：路由以类型标注声明依赖，避免在参数默认值里调用 Depends。
 TaskRepositoryDep = Annotated[TaskRepository, Depends(get_task_repository)]
-ProviderRepositoryDep = Annotated[ProviderRepository, Depends(get_provider_repository)]
 MessageRepositoryDep = Annotated[MessageRepository, Depends(get_message_repository)]
 PlanRepositoryDep = Annotated[PlanRepository, Depends(get_plan_repository)]
 OpenItemRepositoryDep = Annotated[OpenItemRepository, Depends(get_open_item_repository)]
-PlanRevisionRepositoryDep = Annotated[
-    PlanRevisionRepository, Depends(get_plan_revision_repository)
-]
-PlanSectionRepositoryDep = Annotated[
-    PlanSectionRepository, Depends(get_plan_section_repository)
-]
-GenerationRepositoryDep = Annotated[
-    GenerationRepository, Depends(get_generation_repository)
-]
+PlanRevisionRepositoryDep = Annotated[PlanRevisionRepository, Depends(get_plan_revision_repository)]
+PlanSectionRepositoryDep = Annotated[PlanSectionRepository, Depends(get_plan_section_repository)]
+GenerationRepositoryDep = Annotated[GenerationRepository, Depends(get_generation_repository)]
 FillTaskRepositoryDep = Annotated[FillTaskRepository, Depends(get_fill_task_repository)]
 KnowledgeRepositoryDep = Annotated[KnowledgeRepository, Depends(get_knowledge_repository)]
 EmbeddingRepositoryDep = Annotated[EmbeddingRepository, Depends(get_embedding_repository)]
@@ -165,6 +163,7 @@ DataDirDep = Annotated[str, Depends(get_data_dir)]
 TemplatesDirDep = Annotated[str, Depends(get_templates_dir)]
 KeyStoreDep = Annotated[KeyStore, Depends(get_key_store)]
 ModelClientDep = Annotated[ModelClient, Depends(get_model_client)]
-ModelClientFactoryDep = Annotated[ProviderModelClientFactory, Depends(get_model_client_factory)]
+ModelConfigReaderDep = Annotated[ModelConfigReader, Depends(get_model_config_reader)]
+ModelTestHttpClientDep = Annotated[httpx.Client | None, Depends(get_model_test_http_client)]
 EmbeddingClientDep = Annotated[EmbeddingClient, Depends(get_embedding_client)]
 RetrievalServiceDep = Annotated[RetrievalService, Depends(get_retrieval_service)]

@@ -11,8 +11,10 @@ import logging
 
 import httpx
 import pytest
-from fakes import fake_key
+from fakes import InMemoryKeyStore, fake_key
 
+from app.db.database import init_db
+from app.model_config import ModelConfigReader
 from app.providers.embedding_client import (
     DEFAULT_BASE_URL,
     DEFAULT_MODEL_NAME,
@@ -139,18 +141,25 @@ def test_embeddings_url_tolerates_trailing_slash() -> None:
     assert embeddings_url("https://example.com/v1") == "https://example.com/v1/embeddings"
 
 
-def test_configured_client_requires_api_key() -> None:
-    """未配置密钥时给出可读原因（提到该设哪个环境变量），而不是静默无向量。"""
-    client = ConfiguredEmbeddingClient(env={})
+def _reader(tmp_path, env: dict) -> ModelConfigReader:
+    """单份模型配置的读取器（工单 #46：嵌入复用主配置的 base_url / key）。"""
+    db_path = str(tmp_path / "embed-config.db")
+    init_db(db_path)
+    return ModelConfigReader(db_path, InMemoryKeyStore(), env=env)
+
+
+def test_configured_client_requires_api_key(tmp_path) -> None:
+    """未配置密钥时给出可读原因（提到设置页 / THINKFORGE_API_KEY），而不是静默无向量。"""
+    client = ConfiguredEmbeddingClient(_reader(tmp_path, {}))
 
     with pytest.raises(EmbeddingCallError) as excinfo:
         client.embed(["一段文字"])
 
-    assert "THINKFORGE_EMBEDDING_API_KEY" in str(excinfo.value)
+    assert "THINKFORGE_API_KEY" in str(excinfo.value)
 
 
-def test_configured_client_uses_environment_settings() -> None:
-    """配置齐全时按环境变量里的 base_url / model 发请求，默认值仍可回退。"""
+def test_configured_client_uses_model_config(tmp_path) -> None:
+    """配置齐全时按单份配置的 base_url / 嵌入模型发请求（统一 THINKFORGE_* 变量）。"""
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen["url"] = str(request.url)
@@ -160,11 +169,14 @@ def test_configured_client_uses_environment_settings() -> None:
     seen: dict = {}
     http = httpx.Client(transport=httpx.MockTransport(handler))
     client = ConfiguredEmbeddingClient(
-        env={
-            "THINKFORGE_EMBEDDING_API_KEY": "sk-env",
-            "THINKFORGE_EMBEDDING_BASE_URL": "https://embedding.example.com/v1",
-            "THINKFORGE_EMBEDDING_MODEL": "text-embedding-v3",
-        },
+        _reader(
+            tmp_path,
+            {
+                "THINKFORGE_API_KEY": "sk-env",
+                "THINKFORGE_BASE_URL": "https://embedding.example.com/v1",
+                "THINKFORGE_EMBEDDING_MODEL": "text-embedding-v3",
+            },
+        ),
         http_client=http,
     )
 
@@ -174,9 +186,9 @@ def test_configured_client_uses_environment_settings() -> None:
     assert client.model_name == "text-embedding-v3"
 
 
-def test_configured_client_defaults_to_bailian_embedding() -> None:
+def test_configured_client_defaults_to_bailian_embedding(tmp_path) -> None:
     """只配密钥时的默认值就是百炼 text-embedding-v4（ADR-0005）。"""
-    client = ConfiguredEmbeddingClient(env={"THINKFORGE_EMBEDDING_API_KEY": "sk-env"})
+    client = ConfiguredEmbeddingClient(_reader(tmp_path, {"THINKFORGE_API_KEY": "sk-env"}))
 
     assert client.model_name == DEFAULT_MODEL_NAME
     assert DEFAULT_MODEL_NAME == "text-embedding-v4"
