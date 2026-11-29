@@ -551,7 +551,7 @@
             class="pill-input"
             rows="1"
             disabled
-            placeholder="补充信息与送入资料分析将在后续工单接入"
+            placeholder="补充信息将在后续工单接入"
           ></textarea>
           <button
             class="send"

@@ -109,7 +109,7 @@
 
               <p class="hint">
                 「默认」标记的是<strong>全局默认配置</strong>，作用于未单独指定档位的新任务；
-                任务级临时覆盖在创作 / 分析任务内进行，不会改变此处默认。每次生成都会记录实际所用配置。
+                任务级临时覆盖在创作任务内进行，不会改变此处默认。每次生成都会记录实际所用配置。
               </p>
 
               <div class="row-actions">
@@ -383,7 +383,7 @@
         <el-form-item label="用途档位（角色标签，可空）">
           <el-select v-model="form.kind" placeholder="选择档位" style="width: 100%">
             <el-option label="主流程（拷问与方案生成）" value="plus" />
-            <el-option label="总结流程（资料分析）" value="turbo" />
+            <el-option label="轻量档" value="turbo" />
             <el-option label="任务级深问" value="max" />
             <el-option label="不分档" value="" />
           </el-select>

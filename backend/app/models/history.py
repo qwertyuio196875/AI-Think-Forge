@@ -2,7 +2,7 @@
 
 历史列表面向工作台左栏（「最近任务」+ 导航徽标），因此除任务本身外还给出：
 - `dialogue_messages` / `rounds`：元信息行显示的对话条数与轮次数；
-- `HistoryCounts`：创作 / 分析 / 全部的规模（排除已删除任务），供导航项 count 徽标。
+- `HistoryCounts`：创作 / 全部的规模（排除已删除任务），供导航项 count 徽标。
 
 详情面（`HistoryDetail`）是「打开详情并续作」的单一入口：一次拿齐复原所需的一切
 （种子输入 / 各轮次 / 消息 / 方案 / 待确认事项）与下一步动作（`ResumeNext`），
@@ -53,8 +53,6 @@ class HistoryItem(BaseModel):
     updated_at: str
     dialogue_messages: int
     rounds: int
-    # 分析任务的最新来源 id（供历史「继续查看」直接打开分析页；创作类任务为 null）。
-    source_id: int | None = None
 
 
 class HistoryCounts(BaseModel):
@@ -64,7 +62,6 @@ class HistoryCounts(BaseModel):
 
     all: int
     creation: int
-    analysis: int
 
 
 class HistoryListResponse(BaseModel):

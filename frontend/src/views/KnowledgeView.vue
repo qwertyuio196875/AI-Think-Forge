@@ -28,7 +28,7 @@
 
     <div class="view-body">
       <div class="wrap wrap--wide">
-        <!-- 上传：与资料分析同一白名单与 50MB 上限，先校验再上传 -->
+        <!-- 上传：只收 .md / .txt / .docx，50MB 上限，先校验再上传 -->
         <div class="card upload-card">
           <div class="card-body">
             <button
@@ -242,21 +242,19 @@ import {
 } from '../api/client'
 import {
   ALLOWED_SUFFIXES,
-  formatFileSize,
-  parseStatusTag,
-  validateUploadFile
-} from '../utils/analysisMeta'
-import {
   formatChunkCount,
+  formatFileSize,
   indexStatusDetail,
   indexStatusTag,
-  knowledgeDisplayName
+  knowledgeDisplayName,
+  parseStatusTag,
+  validateUploadFile
 } from '../utils/knowledgeMeta'
 import { formatDateTime } from '../utils/taskMeta'
 
 type State = 'loading' | 'ready' | 'error'
 
-// 分块参数与分析管线同一套（backend/app/analysis/chunking.py），页面上如实说明，
+// 分块参数与检索侧摄入同一套（backend/app/retrieval/chunking.py），页面上如实说明，
 // 让用户知道「分块数」是怎么来的，也避免两套参数看花眼。
 const chunkTarget = 1200
 const chunkMax = 1800

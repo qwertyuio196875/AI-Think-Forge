@@ -64,10 +64,6 @@
           <el-icon><EditPen /></el-icon>
           <template #title>主题创作<span v-if="counts.creation" class="nav-count">{{ counts.creation }}</span></template>
         </el-menu-item>
-        <el-menu-item index="/analysis">
-          <el-icon><Document /></el-icon>
-          <template #title>资料分析<span v-if="counts.analysis" class="nav-count">{{ counts.analysis }}</span></template>
-        </el-menu-item>
         <el-menu-item index="/knowledge">
           <el-icon><Collection /></el-icon>
           <template #title>知识库</template>
@@ -145,14 +141,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Clock, Collection, Document, EditPen, Lock, Setting } from '@element-plus/icons-vue'
+import { Clock, Collection, EditPen, Lock, Setting } from '@element-plus/icons-vue'
 import { checkHealth, listHistory, type HistoryCounts, type HistoryItem } from '../api/client'
 import { statusFromTask } from '../utils/resumeMeta'
 
 const route = useRoute()
 const router = useRouter()
 
-// 侧栏高亮跟随当前路由（/creation、/analysis、/knowledge、/history、/settings）。
+// 侧栏高亮跟随当前路由（/creation、/knowledge、/history、/settings）。
 const activeRoute = computed(() => route.path)
 
 // A1/A2：折叠态。全站仅此处一份状态，驱动 .side-head 折叠控件与品牌标记同步。
@@ -176,7 +172,7 @@ const backendLabel = computed(
 
 // 最近任务 + 导航徽标分计数（一次 GET /history 拿齐）。
 const recent = ref<HistoryItem[]>([])
-const counts = ref<HistoryCounts>({ all: 0, creation: 0, analysis: 0 })
+const counts = ref<HistoryCounts>({ all: 0, creation: 0 })
 
 function statusInfo(status: HistoryItem['status']) {
   return statusFromTask(status)
@@ -200,13 +196,12 @@ async function loadRecent(): Promise<void> {
     counts.value = res.counts
   } catch {
     recent.value = []
-    counts.value = { all: 0, creation: 0, analysis: 0 }
+    counts.value = { all: 0, creation: 0 }
   }
 }
 
 function clickRecent(item: HistoryItem): void {
   if (item.kind === 'creation') router.push(`/creation?task=${item.id}`)
-  else router.push('/analysis')
 }
 
 // 窄屏自动收为图标栏，保证内容区不被挤压；

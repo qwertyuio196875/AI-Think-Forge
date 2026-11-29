@@ -41,22 +41,21 @@ def test_create_task_returns_201_and_fields(client: TestClient) -> None:
 
 def test_create_task_without_title_defaults_to_null(client: TestClient) -> None:
     """title 允许缺省（规格 §4 最小集），缺省时为 null。"""
-    response = client.post("/api/tasks", json={"kind": "analysis"})
+    response = client.post("/api/tasks", json={"kind": "creation"})
 
     assert response.status_code == 201
     assert response.json()["title"] is None
 
 
 def test_create_task_rejects_unknown_kind(client: TestClient) -> None:
-    """kind 只允许 creation / analysis，其它取值被校验拒绝。"""
-    response = client.post("/api/tasks", json={"kind": "unknown"})
-
-    assert response.status_code == 422
+    """kind 只允许 creation，其它取值被校验拒绝（含已移除的 analysis，ADR-0007）。"""
+    assert client.post("/api/tasks", json={"kind": "unknown"}).status_code == 422
+    assert client.post("/api/tasks", json={"kind": "analysis"}).status_code == 422
 
 
 def test_read_back_matches_created(client: TestClient) -> None:
     """按 id 回读的字段与创建响应一致。"""
-    created = client.post("/api/tasks", json={"kind": "analysis", "title": "读一份 PDF"}).json()
+    created = client.post("/api/tasks", json={"kind": "creation", "title": "读一份 PDF"}).json()
 
     response = client.get(f"/api/tasks/{created['id']}")
 
@@ -67,7 +66,7 @@ def test_read_back_matches_created(client: TestClient) -> None:
 def test_list_returns_items_and_total(client: TestClient) -> None:
     """无过滤时返回全部任务与正确 total。"""
     client.post("/api/tasks", json={"kind": "creation", "title": "A"})
-    client.post("/api/tasks", json={"kind": "analysis", "title": "B"})
+    client.post("/api/tasks", json={"kind": "creation", "title": "B"})
     client.post("/api/tasks", json={"kind": "creation", "title": "C"})
 
     response = client.get("/api/tasks")
@@ -81,11 +80,11 @@ def test_list_returns_items_and_total(client: TestClient) -> None:
 def test_list_filters_by_kind_and_status(client: TestClient) -> None:
     """kind / status 过滤生效，total 反映过滤后的数量。"""
     client.post("/api/tasks", json={"kind": "creation", "title": "A"})
-    client.post("/api/tasks", json={"kind": "analysis", "title": "B"})
+    client.post("/api/tasks", json={"kind": "creation", "title": "B"})
     client.post("/api/tasks", json={"kind": "creation", "title": "C"})
 
     creation = client.get("/api/tasks", params={"kind": "creation"}).json()
-    assert creation["total"] == 2
+    assert creation["total"] == 3
     assert {item["kind"] for item in creation["items"]} == {"creation"}
 
     in_progress = client.get("/api/tasks", params={"status": "in_progress"}).json()

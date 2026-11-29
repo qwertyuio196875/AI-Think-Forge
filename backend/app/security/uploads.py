@@ -1,11 +1,11 @@
 """上传校验与落盘（扩展名白名单 + 大小上限 + 工作目录白名单）。
 
 规格 US 30 / 实现约定：上传必须校验扩展名与大小（默认 50MB），文件访问限定
-`data/`、`templates/` 白名单。本模块把这两条规则收在一处，供资料分析与模板上传
+`data/`、`templates/` 白名单。本模块把这两条规则收在一处，供知识库与模板上传
 共用同一套口径，避免两个入口的校验渐渐漂移。
 
 只做「能不能收、落到哪」；解析成功与否由各入口自己的解析实现负责
-（知识库 `app.retrieval.parsing`、资料分析 `app.analysis.parsing`）。
+（知识库 `app.retrieval.parsing`、Word 模板 `app.generation.word`）。
 """
 
 from __future__ import annotations

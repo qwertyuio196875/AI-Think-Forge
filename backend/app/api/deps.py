@@ -1,6 +1,6 @@
 """FastAPI 依赖注入位置。
 
-业务依赖（任务仓库、模型配置仓库、密钥库、模型客户端、URL 抓取器、嵌入客户端）
+业务依赖（任务仓库、模型配置仓库、密钥库、模型客户端、嵌入客户端）
 集中在此声明，测试用 `app.dependency_overrides[<函数>]` 替换即可注入替身。
 """
 
@@ -10,7 +10,6 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
-from app.db.analysis_repository import AnalysisRepository
 from app.db.embedding_repository import EmbeddingRepository
 from app.db.fill_task_repository import FillTaskRepository
 from app.db.generation_repository import GenerationRepository
@@ -23,7 +22,6 @@ from app.db.plan_revision_repository import PlanRevisionRepository
 from app.db.plan_section_repository import PlanSectionRepository
 from app.db.provider_repository import ProviderRepository
 from app.db.settings_repository import SettingsRepository
-from app.db.summary_deliverable_repository import SummaryDeliverableRepository
 from app.db.task_repository import TaskRepository
 from app.db.template_repository import TemplateRepository
 from app.generation.pdfs import PdfRenderer
@@ -31,8 +29,6 @@ from app.generation.screenshots import SlideRenderer
 from app.providers.embedding_client import EmbeddingClient
 from app.providers.key_store import KeyStore
 from app.providers.model_client import ModelClient, ProviderModelClientFactory
-from app.providers.tiered_client import TieredModelClient
-from app.providers.url_fetcher import UrlFetcher
 from app.retrieval.service import RetrievalService
 
 
@@ -98,20 +94,8 @@ def get_template_repository(db_path: str = Depends(get_db_path)) -> TemplateRepo
     return TemplateRepository(db_path)
 
 
-def get_analysis_repository(db_path: str = Depends(get_db_path)) -> AnalysisRepository:
-    """资料分析仓库依赖（来源 / 文档 / 分块 / 总结）。"""
-    return AnalysisRepository(db_path)
-
-
-def get_summary_deliverable_repository(
-    db_path: str = Depends(get_db_path),
-) -> SummaryDeliverableRepository:
-    """总结 Word 交付记录仓库依赖。"""
-    return SummaryDeliverableRepository(db_path)
-
-
 def get_knowledge_repository(db_path: str = Depends(get_db_path)) -> KnowledgeRepository:
-    """知识库仓库依赖（复用来源 / 文档 / 分块三表，只认不隶属任务的资料）。"""
+    """知识库仓库依赖（来源 / 文档 / 分块三表的唯一读写入口，只认不隶属任务的资料）。"""
     return KnowledgeRepository(db_path)
 
 
@@ -148,16 +132,6 @@ def get_model_client(request: Request) -> ModelClient:
 def get_model_client_factory(request: Request) -> ProviderModelClientFactory:
     """按 provider 配置构造模型客户端的工厂依赖（连接测试使用）。"""
     return request.app.state.model_client_factory
-
-
-def get_tiered_model_client(request: Request) -> TieredModelClient:
-    """按档位解析模型客户端的依赖（资料分析总结走 turbo 档）。"""
-    return request.app.state.tiered_model_client
-
-
-def get_url_fetcher(request: Request) -> UrlFetcher:
-    """URL 抓取器依赖（fake 注入点 2）。"""
-    return request.app.state.url_fetcher
 
 
 def get_embedding_client(request: Request) -> EmbeddingClient:
@@ -225,10 +199,6 @@ PagePlanRepositoryDep = Annotated[
     PagePlanRepository, Depends(get_page_plan_repository)
 ]
 TemplateRepositoryDep = Annotated[TemplateRepository, Depends(get_template_repository)]
-AnalysisRepositoryDep = Annotated[AnalysisRepository, Depends(get_analysis_repository)]
-SummaryDeliverableRepositoryDep = Annotated[
-    SummaryDeliverableRepository, Depends(get_summary_deliverable_repository)
-]
 KnowledgeRepositoryDep = Annotated[KnowledgeRepository, Depends(get_knowledge_repository)]
 EmbeddingRepositoryDep = Annotated[EmbeddingRepository, Depends(get_embedding_repository)]
 SettingsRepositoryDep = Annotated[SettingsRepository, Depends(get_settings_repository)]
@@ -237,8 +207,6 @@ TemplatesDirDep = Annotated[str, Depends(get_templates_dir)]
 KeyStoreDep = Annotated[KeyStore, Depends(get_key_store)]
 ModelClientDep = Annotated[ModelClient, Depends(get_model_client)]
 ModelClientFactoryDep = Annotated[ProviderModelClientFactory, Depends(get_model_client_factory)]
-TieredModelClientDep = Annotated[TieredModelClient, Depends(get_tiered_model_client)]
-UrlFetcherDep = Annotated[UrlFetcher, Depends(get_url_fetcher)]
 EmbeddingClientDep = Annotated[EmbeddingClient, Depends(get_embedding_client)]
 PptxRendererDep = Annotated[SlideRenderer, Depends(get_pptx_renderer)]
 PdfRendererDep = Annotated[PdfRenderer, Depends(get_pdf_renderer)]

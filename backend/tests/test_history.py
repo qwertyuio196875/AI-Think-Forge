@@ -60,33 +60,31 @@ def _start(client: TestClient, scripted: ScriptedModelClient, *results: str) -> 
 def test_history_lists_tasks_by_category_with_counts(client: TestClient) -> None:
     """历史列表按分类过滤，并给出导航徽标用的分计数（排除已删除任务）。"""
     client.post("/api/tasks", json={"kind": "creation", "title": "写一篇产品介绍"})
-    client.post("/api/tasks", json={"kind": "analysis", "title": "读一份 PDF"})
     client.post("/api/tasks", json={"kind": "creation", "title": "写一份周报"})
 
     response = client.get("/api/history")
 
     assert response.status_code == 200
     body = response.json()
-    assert body["total"] == 3
-    assert [item["title"] for item in body["items"]] == ["写一份周报", "读一份 PDF", "写一篇产品介绍"]
-    assert body["counts"] == {"all": 3, "creation": 2, "analysis": 1}
+    assert body["total"] == 2
+    assert [item["title"] for item in body["items"]] == ["写一份周报", "写一篇产品介绍"]
+    assert body["counts"] == {"all": 2, "creation": 2}
 
     creation_only = client.get("/api/history", params={"kind": "creation"}).json()
     assert creation_only["total"] == 2
     assert {item["kind"] for item in creation_only["items"]} == {"creation"}
     # 分计数是全局视角，不随过滤条件变化（导航徽标显示总体规模）
-    assert creation_only["counts"] == {"all": 3, "creation": 2, "analysis": 1}
+    assert creation_only["counts"] == {"all": 2, "creation": 2}
 
 
 def test_history_items_carry_status_and_activity_metadata(client: TestClient) -> None:
     """历史条目带状态点与元信息行所需的字段（状态 / 时间 / 对话条数 / 轮次数）。"""
     client.post("/api/tasks", json={"kind": "creation", "title": "A"})
-    client.post("/api/tasks", json={"kind": "analysis", "title": "B"})
 
-    item = client.get("/api/history", params={"kind": "analysis"}).json()["items"][0]
+    item = client.get("/api/history", params={"kind": "creation"}).json()["items"][0]
 
     assert item["status"] == "in_progress"
-    assert item["kind"] == "analysis"
+    assert item["kind"] == "creation"
     assert "T" in item["created_at"]
     assert "T" in item["updated_at"]
     assert item["dialogue_messages"] == 0
@@ -155,7 +153,7 @@ def test_history_excludes_deleted_tasks_and_survives_restart(
 
     assert after["total"] == 0
     assert after["items"] == []
-    assert after["counts"] == {"all": 0, "creation": 0, "analysis": 0}
+    assert after["counts"] == {"all": 0, "creation": 0}
 
 
 # --- 打开详情并续作 -------------------------------------------------------------

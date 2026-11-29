@@ -1,4 +1,4 @@
-"""静态托管下的 SPA 深链回退：刷新 /analysis?source=N 不能 404。"""
+"""静态托管下的 SPA 深链回退：刷新 /history 这类前端深链不能 404。"""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def test_spa_deep_link_falls_back_to_index(
     monkeypatch.setattr(config, "FRONTEND_DIST_DIR", dist)
 
     with TestClient(create_app(db_path=db_path, mount_frontend=True)) as client:
-        deep = client.get("/analysis?source=1")
+        deep = client.get("/history")
         assert deep.status_code == 200
         assert "SPA" in deep.text
 

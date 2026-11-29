@@ -7,10 +7,8 @@
 
 from __future__ import annotations
 
-import io
 import json
 
-from docx import Document
 from fakes import ScriptedModelClient, ScriptedModelClientFactory
 from fastapi.testclient import TestClient
 
@@ -20,21 +18,10 @@ from app.db.provider_repository import ProviderRepository
 from app.grilling.service import SEED_ROUND_NO
 from app.providers.provider_backed_client import ProviderBackedModelClient
 
-DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-
 
 def _provider(client: TestClient, kind: str) -> dict:
     items = client.get("/api/providers").json()["items"]
     return next(item for item in items if item["kind"] == kind)
-
-
-def _short_docx() -> bytes:
-    document = Document()
-    document.add_heading("短资料", level=1)
-    document.add_paragraph("这是一份用于模型覆盖测试的短资料。")
-    buffer = io.BytesIO()
-    document.save(buffer)
-    return buffer.getvalue()
 
 
 def _wire_real_client(app, key_store, factory) -> ProviderBackedModelClient:
@@ -191,36 +178,3 @@ def test_advance_and_revision_use_task_provider(
     assert revised.status_code == 200
     assert factory.last_config.model_name == provider["model_name"]
     assert factory.last_config.base_url == provider["base_url"]
-
-
-# --- 资料分析使用任务级 provider ---------------------------------------------------
-
-
-def test_analysis_uses_task_provider_instead_of_turbo(
-    analysis_client: TestClient, scripted_model_client_factory: ScriptedModelClientFactory
-) -> None:
-    """来源所属任务 pinned provider 时，总结按该 provider 调用并如实记录。"""
-    provider = _provider(analysis_client, "max")
-    uploaded = analysis_client.post(
-        "/api/analysis/sources",
-        files={"file": ("短资料.docx", _short_docx(), DOCX_MIME)},
-    ).json()
-    task_id = uploaded["source"]["task_id"]
-
-    pinned = analysis_client.put(
-        f"/api/tasks/{task_id}/model", json={"provider_id": provider["id"]}
-    )
-    assert pinned.status_code == 200
-
-    analyzed = analysis_client.post(
-        f"/api/analysis/sources/{uploaded['source']['id']}/analyze"
-    )
-
-    assert analyzed.status_code == 200
-    summary = analyzed.json()["summary"]
-    assert summary["provider_used"] == provider["name"]
-    assert summary["provider_kind"] == provider["kind"]
-    assert summary["model_used"] == provider["model_name"]
-    assert summary["provider_fallback"] is False
-    assert summary["provider_note"] == "任务级模型覆盖"
-    assert scripted_model_client_factory.last_config.model_name == provider["model_name"]

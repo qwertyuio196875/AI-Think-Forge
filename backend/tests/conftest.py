@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 from fakes import (
     FakeEmbeddingClient,
-    FakeUrlFetcher,
     InMemoryKeyStore,
     ScriptedModelClient,
     ScriptedModelClientFactory,
@@ -21,9 +20,7 @@ from fakes import (
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_key_store, get_model_client
-from app.db.provider_repository import ProviderRepository
 from app.main import create_app
-from app.providers.tiered_client import TieredModelClient
 
 
 @pytest.fixture
@@ -112,52 +109,5 @@ def grilling_client(grilling_app) -> Iterator[TestClient]:
 def scripted_model_client_factory(
     scripted_model_client: ScriptedModelClient,
 ) -> ScriptedModelClientFactory:
-    """记录配置、固定返回同一替身客户端的工厂（验证档位解析用）。"""
+    """记录配置、固定返回同一替身客户端的工厂（任务级模型覆盖等接缝测试用）。"""
     return ScriptedModelClientFactory(scripted_model_client)
-
-
-@pytest.fixture
-def analysis_app(
-    app,
-    scripted_model_client_factory: ScriptedModelClientFactory,
-    key_store: InMemoryKeyStore,
-    db_path: Path,
-):
-    """在既有 app 上把「按档位解析」的模型客户端换成脚本化替身。
-
-    主流程（拷问 / 方案）仍走 `get_model_client` 的 fake；本夹具只替换资料分析的
-    档位解析器——两者互不影响，正好钉住「主流程行为不变」。
-    """
-    app.state.tiered_model_client = TieredModelClient(
-        ProviderRepository(db_path),
-        key_store,
-        scripted_model_client_factory,
-    )
-    return app
-
-
-@pytest.fixture
-def analysis_client(analysis_app) -> Iterator[TestClient]:
-    """资料分析测试用的进程内 HTTP 客户端（lifespan 会播种三档 provider）。"""
-    with TestClient(analysis_app) as test_client:
-        yield test_client
-
-
-@pytest.fixture
-def url_fetcher() -> FakeUrlFetcher:
-    """URL 抓取替身（fake 注入点 2），测试按需预置页面或失败。"""
-    return FakeUrlFetcher()
-
-
-@pytest.fixture
-def url_app(analysis_app, url_fetcher: FakeUrlFetcher):
-    """在分析用 app 上把 URL 抓取器换成替身：URL 分析测试全程离线。"""
-    analysis_app.state.url_fetcher = url_fetcher
-    return analysis_app
-
-
-@pytest.fixture
-def url_client(url_app) -> Iterator[TestClient]:
-    """URL 分析测试用的进程内 HTTP 客户端。"""
-    with TestClient(url_app) as test_client:
-        yield test_client

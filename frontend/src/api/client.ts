@@ -53,8 +53,8 @@ export function isApiStatus(error: unknown, status: number): boolean {
    权威来源：TB-0 工单「后端 API 契约」。业务字段随后续工单扩展。
    ============================================================ */
 
-/** 任务类型：主题创作 / 资料分析。 */
-export type TaskKind = 'creation' | 'analysis'
+/** 任务类型：主题创作（ADR-0007 起资料分析不再是任务类型）。 */
+export type TaskKind = 'creation'
 
 /**
  * 任务状态。以后端 `app/models/task.py::TaskStatus` 为准：
@@ -69,7 +69,7 @@ export interface Task {
   title: string | null
   /**
    * 任务级模型覆盖（US23）：null = 未覆盖，按默认档位解析；
-   * 非空为该 provider 的 id，拷问 / 方案 / 修订与资料分析总结都读它。
+   * 非空为该 provider 的 id，拷问 / 方案 / 修订都读它。
    */
   provider_id: number | null
   status: TaskStatus
@@ -1064,18 +1064,12 @@ export interface HistoryItem {
   updated_at: string
   dialogue_messages: number
   rounds: number
-  /**
-   * 分析任务的最新来源 id（供「回看」直接落到该份资料的分析页）；
-   * 创作任务与无来源的分析任务为 null。
-   */
-  source_id: number | null
 }
 
 /** 导航徽标用的分计数（全局，不随过滤变化）。 */
 export interface HistoryCounts {
   all: number
   creation: number
-  analysis: number
 }
 
 /** 历史列表响应：当页条目 + 过滤后总数 + 分页参数 + 分计数。 */
@@ -1170,260 +1164,11 @@ export function setTaskStatus(taskId: number, status: 'in_progress' | 'completed
 }
 
 /* ============================================================
-   资料分析（来源 → 文档 → 分块 → 总结）—— TB-7 / TB-8 / TB-9
-   权威来源：backend/app/models/analysis.py、routes/analysis.py。
-   术语：资料分析 / 总结 / 未识别 / 来源 / 分块 / 一键送入主题创作。
-   命名纪律：这是「分块 → 逐块分析 → 综合」分析管线，不是 RAG（ADR-0002）。
-   来源类型：file（TXT/MD/DOCX/PDF/PPTX 上传）与 url（公开网页抓取），共用后续端点。
-   ============================================================ */
-
-/** 未识别内容统一契约（一级输出字段，绝不以空字符串冒充成功）。 */
-export interface UnrecognizedContent {
-  unrecognized: boolean
-  reason: string
-  locator: Record<string, unknown>
-  needs_ocr: boolean
-}
-
-/** 来源登记（kind: file；url 等来源类型由后续工单启用）。 */
-export interface AnalysisSourceInfo {
-  id: number
-  kind: string
-  ref: string
-  meta: Record<string, unknown>
-  task_id: number | null
-  created_at: string
-}
-
-/** 文档解析结果；chunks 为已落库分块数。 */
-export interface AnalysisDocumentInfo {
-  id: number
-  source_id: number
-  path: string
-  parse_status: string
-  parse_message: string | null
-  heading_source: string | null
-  /** 解析器标识（plain-text / python-docx / pypdf / python-pptx）；解析失败或 URL 来源为 null。 */
-  parser: string | null
-  encoding: string | null
-  headings: number
-  images: number
-  chunks: number
-  created_at: string
-}
-
-/** 上传 / URL 抓取 + 解析的结果（两种来源同一形状；失败仍是 201 + failed + 可读 message）。 */
-export interface AnalysisSourceResponse {
-  source: AnalysisSourceInfo
-  document: AnalysisDocumentInfo
-  unrecognized: UnrecognizedContent | null
-  unrecognized_parts: UnrecognizedContent[]
-  message: string | null
-}
-
-/** 总结引用：来自哪个分块、什么位置、该块开头摘录。 */
-export interface SummaryCitation {
-  chunk_seq: number
-  locator: Record<string, unknown>
-  excerpt: string
-}
-
-/** 总结（含长度、引用与实际档位证据；档位缺失回退不静默）。 */
-export interface AnalysisSummary {
-  id: number
-  source_id: number
-  task_id: number | null
-  text: string
-  hanzi_count: number
-  citations: SummaryCitation[]
-  chunk_count: number
-  truncated: boolean
-  provider_kind: string | null
-  provider_used: string | null
-  model_used: string | null
-  provider_fallback: boolean
-  provider_note: string | null
-  created_at: string
-}
-
-/** 一次分析的结果：有总结，或（未识别时）只有显式的未识别契约。 */
-export interface AnalysisResultResponse {
-  source: AnalysisSourceInfo
-  document: AnalysisDocumentInfo
-  summary: AnalysisSummary | null
-  unrecognized: UnrecognizedContent | null
-  unrecognized_parts: UnrecognizedContent[]
-  message: string | null
-}
-
-/** 一键送入主题创作的结果：新建任务 + 预填的已知信息（后端不调用模型）。 */
-export interface SendToCreationResponse {
-  task: Task
-  source_id: number
-  summary_id: number
-  known_input: string
-}
-
-/** 来源列表条目：来源 + 最新文档（可能为 null）+ 是否已有总结。 */
-export interface AnalysisSourceListItem {
-  source: AnalysisSourceInfo
-  document: AnalysisDocumentInfo | null
-  has_summary: boolean
-  summary_id: number | null
-  summary_created_at: string | null
-}
-
-/** GET /api/analysis/sources 列表返回体（按 id 倒序）。 */
-export interface AnalysisSourceListResponse {
-  items: AnalysisSourceListItem[]
-  total: number
-  limit: number
-  offset: number
-}
-
-/** 总结生成 Word 的成品记录 + 产物元数据（实际所用模板如实回显）。 */
-export interface SummaryWordDeliverable {
-  id: number
-  source_id: number
-  task_id: number | null
-  format: string
-  file_path: string
-  template_used: string
-  created_at: string
-  template_style_applied: boolean
-  missing_styles: string[]
-  headings: number
-}
-
-/**
- * 上传资料（multipart，字段 file）：走 XHR 以便回报真实上传进度（fetch 无上传进度事件）。
- * 支持 TXT / MD / DOCX / PDF / PPTX（TB-8 起含版式类）。
- * 错误语义与 request() 一致：网络失败 → BackendUnavailableError；非 2xx → ApiHttpError（附 detail）。
- * onProgress 收 0–100 百分比（按字节计，50MB 文件也有意义）。
- */
-export function uploadAnalysisSource(
-  file: File,
-  onProgress?: (percent: number) => void
-): Promise<AnalysisSourceResponse> {
-  return new Promise((resolve, reject) => {
-    const body = new FormData()
-    body.append('file', file, file.name)
-    const xhr = new XMLHttpRequest()
-    xhr.open('POST', `${API_BASE_URL}/analysis/sources`)
-    xhr.responseType = 'text'
-    xhr.upload.onprogress = (event) => {
-      if (onProgress && event.lengthComputable) {
-        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)))
-      }
-    }
-    xhr.onerror = () => reject(new BackendUnavailableError())
-    xhr.ontimeout = () => reject(new Error('上传超时，请检查后端是否在运行后重试'))
-    xhr.onload = () => {
-      let payload: unknown = null
-      try {
-        payload = JSON.parse(xhr.responseText)
-      } catch {
-        /* 非 JSON 响应体，保持 null */
-      }
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve(payload as AnalysisSourceResponse)
-        return
-      }
-      const detail =
-        payload &&
-        typeof payload === 'object' &&
-        'detail' in payload &&
-        typeof (payload as { detail?: unknown }).detail === 'string'
-          ? (payload as { detail: string }).detail
-          : ''
-      reject(new ApiHttpError(xhr.status, xhr.statusText || '', detail))
-    }
-    xhr.send(body)
-  })
-}
-
-/**
- * 提交 URL 来源：POST /api/analysis/sources/url（TB-9）。
- * 后端先做不联网的安全前置校验（仅 http/https、拒绝环回 / 私网 / 链路本地 / 云元数据等），
- * 不合格 → 400 且不落库；抓取失败 / 需登录 / 超时 / 超限 → 201 + parse_status="failed"。
- * 错误语义沿用 request()：非 2xx 抛 Error（detail 为后端可读中文原因，原样展示）。
- */
-export function createAnalysisUrlSource(url: string): Promise<AnalysisSourceResponse> {
-  return request<AnalysisSourceResponse>('/analysis/sources/url', {
-    method: 'POST',
-    body: JSON.stringify({ url })
-  })
-}
-
-/** 读取来源与解析结果：GET /api/analysis/sources/{id}（供展示与重试）。 */
-export function getAnalysisSource(sourceId: number): Promise<AnalysisSourceResponse> {
-  return request<AnalysisSourceResponse>(`/analysis/sources/${sourceId}`)
-}
-
-/** 来源列表：GET /api/analysis/sources?limit=&offset=（按 id 倒序，供「最近资料」回看）。 */
-export function listAnalysisSources(params: {
-  limit?: number
-  offset?: number
-} = {}): Promise<AnalysisSourceListResponse> {
-  const query = new URLSearchParams()
-  if (params.limit != null) query.set('limit', String(params.limit))
-  if (params.offset != null) query.set('offset', String(params.offset))
-  const qs = query.toString()
-  return request<AnalysisSourceListResponse>(qs ? `/analysis/sources?${qs}` : '/analysis/sources')
-}
-
-/**
- * 触发分析：POST /api/analysis/sources/{id}/analyze（分块 → 逐块 → 综合，同步返回）。
- * 未识别 → 200 + summary=null + 显式契约；解析失败 → 409；模型失败 → 502（已存数据保留，可安全重试）。
- */
-export function analyzeSource(sourceId: number): Promise<AnalysisResultResponse> {
-  return request<AnalysisResultResponse>(`/analysis/sources/${sourceId}/analyze`, {
-    method: 'POST'
-  })
-}
-
-/** 某来源最新总结：GET /api/analysis/sources/{id}/summary（尚无总结 404）。 */
-export function getAnalysisSummary(sourceId: number): Promise<AnalysisSummary> {
-  return request<AnalysisSummary>(`/analysis/sources/${sourceId}/summary`)
-}
-
-/**
- * 由某来源的总结生成 Word 成品：POST /api/analysis/sources/{id}/summary/word。
- * `template` 省略或空 = 走该格式的全局默认模板；无总结 → 409，模板缺失 / 损坏 → 400，完整性失败 → 500。
- */
-export function createSummaryWord(
-  sourceId: number,
-  template?: string | null
-): Promise<SummaryWordDeliverable> {
-  const body = template && template.length > 0 ? JSON.stringify({ template }) : JSON.stringify({})
-  return request<SummaryWordDeliverable>(`/analysis/sources/${sourceId}/summary/word`, {
-    method: 'POST',
-    body
-  })
-}
-
-/** 总结 Word 成品的下载地址（GET /api/analysis/summary-deliverables/{id}，直接回 .docx）。 */
-export function summaryWordDownloadUrl(deliverableId: number): string {
-  return `${API_BASE_URL}/analysis/summary-deliverables/${deliverableId}`
-}
-
-/** 一键送入主题创作：POST /api/analysis/sources/{id}/send-to-creation（只预填、不调用模型）。 */
-export function sendToCreation(
-  sourceId: number,
-  title?: string
-): Promise<SendToCreationResponse> {
-  return request<SendToCreationResponse>(`/analysis/sources/${sourceId}/send-to-creation`, {
-    method: 'POST',
-    body: JSON.stringify(title && title.trim() ? { title: title.trim() } : {})
-  })
-}
-
-/* ============================================================
    知识库（工单 19 / ADR-0005）—— 上传即入库、清单、删除、重建索引
    权威来源：backend/app/models/knowledge.py、routes/knowledge.py。
    术语：知识库 / 索引状态（已入库 / 索引中 / 索引失败）。
-   归属约定：知识库资料复用资料分析的来源 / 文档 / 分块三表，以「不隶属任何任务」
-   （task_id IS NULL）表示；因此这里没有 task_id 字段，也不会出现在资料分析清单里。
+   归属约定：知识库资料的来源 / 文档 / 分块三表以「不隶属任何任务」
+   （task_id IS NULL）表示；因此这里没有 task_id 字段，也不与任务挂钩。
    嵌入与检索属工单 20 / 21：本层只读状态，状态本身已经能表达「索引中」。
    ============================================================ */
 
@@ -1486,7 +1231,7 @@ export interface KnowledgeReindexResponse {
 
 /**
  * 上传资料入知识库（multipart 字段 file）：走 XHR 以便回报真实上传进度。
- * 支持 TXT / MD / DOCX / PDF / PPTX（与资料分析同一白名单 + 50MB 上限）。
+ * 仅支持 MD / TXT / DOCX（工单 43 / ADR-0007 决策 5 的白名单 + 50MB 上限）。
  * 失败语义与 request() 一致：网络失败 → BackendUnavailableError；非 2xx → ApiHttpError。
  */
 export function uploadKnowledgeSource(
@@ -1611,15 +1356,6 @@ export default {
   getDeletionImpact,
   deleteTask,
   setTaskStatus,
-  uploadAnalysisSource,
-  createAnalysisUrlSource,
-  getAnalysisSource,
-  listAnalysisSources,
-  analyzeSource,
-  getAnalysisSummary,
-  createSummaryWord,
-  summaryWordDownloadUrl,
-  sendToCreation,
   uploadKnowledgeSource,
   listKnowledgeSources,
   deleteKnowledgeSource,

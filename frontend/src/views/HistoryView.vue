@@ -66,9 +66,6 @@
             <p>{{ emptyText }}</p>
             <el-button v-if="search.trim()" size="small" @click="search = ''">清除搜索</el-button>
             <el-button v-else-if="tab === 'trash'" size="small" @click="switchTab('all')">查看全部任务</el-button>
-            <el-button v-else-if="total === 0 && tab === 'analysis'" type="primary" size="small" @click="goAnalyze">
-              去上传资料分析
-            </el-button>
             <el-button v-else-if="total === 0" type="primary" size="small" @click="goCreate">去发起主题创作</el-button>
           </div>
 
@@ -89,14 +86,7 @@
                   <div class="t-name">
                     <button type="button" @click="open(row)">{{ row.title || '未命名任务' }}</button>
                   </div>
-                  <div v-if="row.kind === 'analysis'" class="t-sub">
-                    {{
-                      row.source_id != null
-                        ? `来源 #${row.source_id} · 可回看解析与总结`
-                        : '未登记来源（旧任务），无法回看'
-                    }}
-                  </div>
-                  <div v-else class="t-sub">第 {{ row.rounds }} 轮 · {{ row.dialogue_messages }} 条对话</div>
+                  <div class="t-sub">第 {{ row.rounds }} 轮 · {{ row.dialogue_messages }} 条对话</div>
                 </td>
                 <td class="col-hide">
                   <el-tag size="small" type="info" effect="plain">{{ kindLabel(row.kind) }}</el-tag>
@@ -109,16 +99,13 @@
                 <td>
                   <div class="row-acts">
                     <el-button
-                      v-if="row.kind === 'creation' && row.status !== 'deleted'"
+                      v-if="row.status !== 'deleted'"
                       size="small"
                       type="primary"
                       plain
                       @click="open(row)"
                     >
                       {{ row.status === 'in_progress' ? '继续' : '打开' }}
-                    </el-button>
-                    <el-button v-else size="small" @click="open(row)">
-                      {{ row.kind === 'analysis' ? (row.source_id != null ? '回看' : '打开') : '查看' }}
                     </el-button>
 
                     <el-button
@@ -211,7 +198,7 @@ import {
 import { formatDateTime, kindLabel } from '../utils/taskMeta'
 import { statusFromTask } from '../utils/resumeMeta'
 
-type TabKey = 'all' | 'creation' | 'analysis' | 'trash'
+type TabKey = 'all' | 'creation' | 'trash'
 type State = 'loading' | 'ready' | 'error'
 
 const router = useRouter()
@@ -221,7 +208,7 @@ const rows = ref<HistoryItem[]>([])
 const total = ref(0)
 const limit = ref(LIMIT)
 const offset = ref(0)
-const counts = ref<HistoryCounts>({ all: 0, creation: 0, analysis: 0 })
+const counts = ref<HistoryCounts>({ all: 0, creation: 0 })
 const state = ref<State>('loading')
 const errorText = ref('')
 
@@ -239,7 +226,6 @@ const tabs = computed(() => {
   return [
     { key: 'all' as TabKey, label: '全部任务', countText: String(c.all) },
     { key: 'creation' as TabKey, label: '主题创作', countText: String(c.creation) },
-    { key: 'analysis' as TabKey, label: '资料分析', countText: String(c.analysis) },
     { key: 'trash' as TabKey, label: '回收站', countText: '' }
   ]
 })
@@ -269,14 +255,12 @@ const emptyTitle = computed(() => {
   if (tab.value === 'trash') return '回收站为空'
   if (search.value.trim()) return '没有匹配的任务'
   if (tab.value === 'creation') return '还没有主题创作任务'
-  if (tab.value === 'analysis') return '还没有资料分析任务'
   return '还没有任务'
 })
 const emptyText = computed(() => {
   if (tab.value === 'trash')
     return '删除的任务在这里留痕；对话与方案仍保留，可随时回看。'
   if (search.value.trim()) return '换个关键词试试，或清除搜索查看全部任务。'
-  if (tab.value === 'analysis') return '在「资料分析」页上传资料即可发起；任务与总结会记录在这里。'
   return '到「主题创作」用一句话发起，拷问进度会自动保存。'
 })
 
@@ -297,7 +281,7 @@ async function load(): Promise<void> {
   } catch (err) {
     rows.value = []
     total.value = 0
-    counts.value = { all: 0, creation: 0, analysis: 0 }
+    counts.value = { all: 0, creation: 0 }
     state.value = 'error'
     errorText.value = err instanceof BackendUnavailableError ? '后端未启动，无法读取任务历史' : '任务历史读取失败'
   }
@@ -306,7 +290,6 @@ async function load(): Promise<void> {
 function queryFor(t: TabKey): { kind?: TaskKind; status?: TaskStatus; limit: number; offset: number } {
   const base = { limit: limit.value, offset: offset.value }
   if (t === 'creation') return { kind: 'creation', ...base }
-  if (t === 'analysis') return { kind: 'analysis', ...base }
   if (t === 'trash') return { status: 'deleted', ...base }
   return base
 }
@@ -331,18 +314,8 @@ async function goPage(newOffset: number): Promise<void> {
 }
 
 async function open(row: HistoryItem): Promise<void> {
-  if (row.kind === 'creation') {
-    // 续作跳转：把任务 id 交给创作页，由它拉取 history 详情按 awaiting 落在正确一步
-    router.push(`/creation?task=${row.id}`)
-    return
-  }
-  if (row.source_id != null) {
-    // 分析任务带着自己的来源 id：分析页按 ?source= 还原解析结果与已保存的总结
-    router.push(`/analysis?source=${row.source_id}`)
-    return
-  }
-  router.push('/analysis')
-  ElMessage.info('该分析任务没有可回看的来源（来源清单里未记录到它），可在分析页重新上传资料')
+  // 续作跳转：把任务 id 交给创作页，由它拉取 history 详情按 awaiting 落在正确一步
+  router.push(`/creation?task=${row.id}`)
 }
 
 async function mark(row: HistoryItem, next: 'in_progress' | 'completed'): Promise<void> {
@@ -387,10 +360,6 @@ async function confirmDelete(): Promise<void> {
 
 function goCreate(): void {
   router.push('/creation')
-}
-
-function goAnalyze(): void {
-  router.push('/analysis')
 }
 
 function exportUnavailable(): void {
