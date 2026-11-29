@@ -24,17 +24,13 @@ dependencies = [
     "charset-normalizer>=3.3",
     # markdown-it-py：MD 标题走 token 流，避免正则把代码围栏里的 `#` 误判为标题。
     "markdown-it-py>=3.0",
-    # pypdf / python-pptx：PDF 正文与标题、PPTX 标题 / 正文 / 表格（均不做 OCR）。
-    "pypdf>=5.0",
-    "python-pptx>=1.0",
-    # python-multipart：FastAPI 解析 multipart 上传（知识库资料 / 模板上传入口）。
+    # python-multipart：FastAPI 解析 multipart 上传（知识库资料上传入口）。
     "python-multipart>=0.0.9",
     # numpy：知识库检索的向量余弦（内存暴力计算，见 ADR-0005）。
     # 由 app/retrieval/sqlite_store.py 直接 import，必须显式声明，不能靠传递依赖碰运气。
     "numpy>=1.26",
-    # playwright + 内置 Chromium：PPT 走 HTML deck 逐页截图（图片型成品），见 ADR-0004。
-    # 首次见机需下载 Chromium（约 150MB）；失败必须明确报错，不得静默降级成「没有 PPT」。
-    "playwright>=1.44",
+    # ADR-0007 决策 2 / 4：演示文稿链路（playwright 截图、python-pptx 装配）与后端 PDF
+    # 导出（pypdf 校验）已切除，PDF 由用户浏览器打印；全新环境安装不再下载 Chromium。
 ]
 
 [project.optional-dependencies]

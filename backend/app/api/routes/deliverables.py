@@ -1,4 +1,4 @@
-"""成品投递：把 `generations` 记录对应的产物交给前端（打开成品 / 应用内预览演示）。
+"""成品投递：把 `generations` 记录对应的产物交给前端（打开成品 / 下载）。
 
 为什么需要这个端点：浏览器经 `http://127.0.0.1:8720` 无法加载 `file://` 本地文件，
 所以产物必须由后端投递；前端两个入口都只拿 **generation id**，不传路径。
@@ -8,11 +8,11 @@
 - 记录里的绝对路径经 `Path.resolve()` 解析后，必须仍位于 `data/deliverables/`
   之内，否则（`..`、软链、绝对路径逃逸）一律与「文件不存在」同样处理；
 - 越界与缺失都回 **404**，响应体不带路径：不让客户端借错误信息探测文件系统；
-- 只投递白名单扩展名（`.docx` / `.html` / `.pptx`），其它后缀即便落在目录内也不投。
+- 只投递白名单扩展名（`.docx` / `.md`），其它后缀即便落在目录内也不投。
 
-HTML 一轨是自包含单文件（样式 / 脚本全内联，见 ADR-0003 与完整性检查），应用内用
-`iframe` 预览；因此**不额外加 CSP**，否则会阻断产物自己的内联资源。Content-Disposition
-对 HTML 用 `inline`（能在 iframe 里直接渲染），对 Word 用 `attachment`（存盘打开）。
+Content-Disposition 一律用 `attachment`（存盘打开）：Word 由本机 Office 打开，
+Markdown 大纲交给编辑器 / 浏览器查看（ADR-0007 决策 2：HTML 演示应用内预览已随
+演示文稿链路切除）。
 """
 
 from __future__ import annotations
@@ -31,18 +31,11 @@ router = APIRouter(prefix="/deliverables", tags=["deliverables"])
 DOCX_MEDIA_TYPE = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 )
-PPTX_MEDIA_TYPE = (
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-)
 # 白名单：既决定 Content-Type，也决定哪些文件允许被投递。
-# `.pptx` 是截图版 PPT（HTML deck → 逐页截图 → 装配，工单 29/30），按附件下载。
 MEDIA_TYPES = {
     ".docx": DOCX_MEDIA_TYPE,
-    ".html": "text/html; charset=utf-8",
-    ".pptx": PPTX_MEDIA_TYPE,
+    ".md": "text/markdown; charset=utf-8",
 }
-# 可内联渲染、适合应用内 iframe 预览的格式；其余按附件下载。
-INLINE_SUFFIXES = frozenset({".html"})
 
 
 def _unavailable() -> HTTPException:
@@ -76,7 +69,7 @@ def _resolve_deliverable(deliverables_root: Path, recorded_path: str) -> Path:
 
 def _content_disposition(filename: str, suffix: str) -> str:
     """可读文件名：ASCII 回退 + RFC 5987 的 `filename*=UTF-8''…`（支持中文）。"""
-    disposition = "inline" if suffix in INLINE_SUFFIXES else "attachment"
+    disposition = "attachment"
     fallback = "".join(
         char for char in filename if char.isprintable() and char not in '"\\'
     )

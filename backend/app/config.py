@@ -12,9 +12,10 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = REPO_ROOT / "data"
 FRONTEND_DIST_DIR = REPO_ROOT / "frontend" / "dist"
-# 模板目录（用户模板 + 内置默认模板）；文件访问白名单之一，见「安全边界」。
+# 模板目录（内置默认模板落盘位置；ADR-0007 决策 8 起用户不再自备模板）；
+# 文件访问白名单之一，见「安全边界」。
 TEMPLATES_DIR = REPO_ROOT / "templates"
-# 成品产物目录（Word / 单文件 HTML）；文件访问白名单之一。
+# 成品产物目录（Word / Markdown 大纲）；文件访问白名单之一。
 DELIVERABLES_SUBDIR = "deliverables"
 
 DEFAULT_DB_PATH = DATA_DIR / "thinkforge.db"

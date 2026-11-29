@@ -2,7 +2,7 @@
 
 钉住工单 18 的三条验收：
 1. **大纲导出的文件名带 `outline-` 前缀，填充后的成品不带**——两种产物一眼能分清；
-2. 既有 Word 与 HTML 导出行为无回归（格式、可打开、结构完整、外链为零）；
+2. 既有 Word 与 Markdown 大纲导出行为无回归（格式、可打开 / 可读回、结构完整）；
 3. 跳过填充也能立刻拿到文件，不多走一步（不需要先建填充任务）。
 
 术语（GLOSSARY）：**大纲导出** = 跳过填充、直接把方案正文渲染成的成品，文件名以
@@ -88,24 +88,28 @@ def test_outline_word_export_has_outline_prefix(
     assert any("第" in paragraph.text or "章" in paragraph.text for paragraph in document.paragraphs)
 
 
-def test_outline_html_export_has_outline_prefix(
+def test_outline_markdown_export_has_outline_prefix(
     grilling_client: TestClient, scripted_model_client: ScriptedModelClient
 ) -> None:
-    """大纲导出走 HTML 一轨时同样带前缀，且既有「零外链」约束不回归。"""
+    """Markdown 大纲导出同样带 `outline-` 前缀，内容是方案正文原样落盘。"""
     task_id = _confirmed_task(grilling_client, scripted_model_client)
+    plan_md = grilling_client.get(f"/api/grilling/tasks/{task_id}/plan").json()["content_md"]
 
     response = grilling_client.post(
-        f"/api/tasks/{task_id}/generations", json={"format": "html"}
+        f"/api/tasks/{task_id}/generations", json={"format": "markdown"}
     )
 
     assert response.status_code == 201
     body = response.json()
     assert body["source"] == "outline"
     name = _file_name(body["file_path"])
-    assert name.startswith(OUTLINE_FILE_PREFIX), f"HTML 大纲导出没有 outline- 前缀：{name}"
+    assert name.startswith(OUTLINE_FILE_PREFIX), f"Markdown 大纲导出没有 outline- 前缀：{name}"
+    assert name.endswith(".md")
     assert body["integrity_ok"] is True
-    assert body["external_resources"] == []
-    assert Path(body["file_path"]).read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
+    # Markdown 大纲不走模板：记录里是固定字面量，不是模板路径。
+    assert body["template_used"] == "plain-text"
+    # 可读回：文件内容与方案正文逐字一致。
+    assert Path(body["file_path"]).read_text(encoding="utf-8") == plan_md
 
 
 def test_body_deliverable_has_no_outline_prefix(

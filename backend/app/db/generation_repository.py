@@ -1,10 +1,11 @@
 """成品（`generations`）的数据访问。
 
 规格 §4：`generations(id, task_id, plan_id, format, file_path, template_used, created_at)`。
-术语（GLOSSARY）**成品**：方案确认后生成的最终文件（Word / 单文件 HTML，见 ADR-0003）。
+术语（GLOSSARY）**成品**：方案确认后生成的最终文件（ADR-0007 起只收 Word 与 Markdown 大纲）。
 
 - 记录在**产物落盘并通过完整性检查之后**才写入：不落库就不交付（规格 US 22）；
-- `template_used` 记录本次**实际所用模板**（含任务级临时覆盖），全局默认不改（规格 US 20）。
+- `template_used` 记录本次**实际所用模板**（Word = 内置默认模板的相对路径；
+  Markdown 大纲不走模板，记 `plain-text`）。
 """
 
 from __future__ import annotations
@@ -18,6 +19,12 @@ from app.db.database import connect, utcnow_iso
 # 因此它们在成品记录里必须是两个不同的值，不能靠文件名猜。
 SOURCE_OUTLINE = "outline"
 SOURCE_BODY = "body"
+
+# 读取用的显式列清单：旧库可能仍带已删除的 `page_plan_id` 列，
+# `SELECT *` 会把它带进记录、撞上对外模型的 `extra="forbid"`，故不使用。
+_RECORD_COLUMNS = (
+    "id, task_id, plan_id, format, file_path, template_used, source, created_at"
+)
 
 
 class GenerationRepository:
@@ -34,23 +41,19 @@ class GenerationRepository:
         file_path: str,
         template_used: str,
         source: str = SOURCE_OUTLINE,
-        page_plan_id: int | None = None,
     ) -> dict:
         """记录一次成品生成（产物已落盘并通过完整性检查后才调用）。
 
         `source` 区分「正文成品」（body，来自填充的章节正文）与「大纲导出」
         （outline，直接渲染方案正文）。缺省 outline：既有调用点行为不变。
-
-        `page_plan_id`（工单 29）：截图版 PPT 成品登记其所依据的来源页面规划；
-        NULL = 无规划的成品（Word / 大纲 HTML）。可空，兼容既有调用点。
         """
         with connect(self._db_path) as connection:
             cursor = connection.execute(
                 """
                 INSERT INTO generations
                     (task_id, plan_id, format, file_path, template_used,
-                     source, page_plan_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                     source, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     task_id,
@@ -59,13 +62,13 @@ class GenerationRepository:
                     file_path,
                     template_used,
                     source,
-                    page_plan_id,
                     utcnow_iso(),
                 ),
             )
             connection.commit()
             row = connection.execute(
-                "SELECT * FROM generations WHERE id = ?", (cursor.lastrowid,)
+                f"SELECT {_RECORD_COLUMNS} FROM generations WHERE id = ?",
+                (cursor.lastrowid,),
             ).fetchone()
         return dict(row)
 
@@ -73,7 +76,8 @@ class GenerationRepository:
         """按 id 读取单条成品记录，不存在返回 None。"""
         with connect(self._db_path) as connection:
             row = connection.execute(
-                "SELECT * FROM generations WHERE id = ?", (generation_id,)
+                f"SELECT {_RECORD_COLUMNS} FROM generations WHERE id = ?",
+                (generation_id,),
             ).fetchone()
         return dict(row) if row is not None else None
 
@@ -81,7 +85,8 @@ class GenerationRepository:
         """按生成顺序返回某任务的全部成品记录（供成品列表渲染）。"""
         with connect(self._db_path) as connection:
             rows = connection.execute(
-                "SELECT * FROM generations WHERE task_id = ? ORDER BY id ASC", (task_id,)
+                f"SELECT {_RECORD_COLUMNS} FROM generations WHERE task_id = ? ORDER BY id ASC",
+                (task_id,),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -116,7 +121,7 @@ class GenerationRepository:
         """
         with connect(self._db_path) as connection:
             rows = connection.execute(
-                "SELECT * FROM generations WHERE task_id = ? AND source = ?",
+                f"SELECT {_RECORD_COLUMNS} FROM generations WHERE task_id = ? AND source = ?",
                 (task_id, SOURCE_BODY),
             ).fetchall()
             stale = [

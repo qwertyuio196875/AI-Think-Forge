@@ -4,9 +4,11 @@ TB-0 落地 `tasks` 表最小集；TB-1 追加 `providers`（模型配置非敏�
 `settings`（应用设置项）；TB-2 追加 `messages`（对话轮次）；TB-3 追加 `plans`
 （结构化方案，draft/confirmed）；TB-4 追加 `open_items`（待确认事项）与
 `plan_revisions`（方案版本记录）；TB-10 给 `tasks` 补 `deleted_at`（删除留痕）与
-历史查询索引；TB-5 追加 `generations`（成品记录，含本次实际所用模板）与 `templates`
-（模板登记：名称 / 格式 / 是否默认）。密钥字段刻意不存在于任何表——凭据只进系统凭据管理器。
+历史查询索引；TB-5 追加 `generations`（成品记录，含本次实际所用模板）。
+密钥字段刻意不存在于任何表——凭据只进系统凭据管理器。
 资料登记 / 文本分块 / 嵌入版本等字段由后续工单（含 v1.1 RAG 预留）追加。
+ADR-0007 决策 2 / 4 / 8（工单 #45）：演示文稿与模板管理切除，成品只收
+docx 与 markdown 两种格式；`page_plans`、`templates` 两表随功能删除。
 """
 
 from __future__ import annotations
@@ -18,9 +20,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 # 成品格式的**权威清单**：SCHEMA 建表与迁移共用，避免两处各写一遍漏掉某个格式。
-# 顺序即历史演进顺序（docx / html → pptx（工单 29）→ pdf（工单 31））：
-# 迁移按「当前库缺哪个就放宽到哪个」处理，不关心旧库停在哪一代。
-GENERATION_FORMATS = ("docx", "html", "pptx", "pdf")
+# ADR-0007（工单 #45）起只收两种：Word（docx）与 Markdown 大纲（markdown）。
+# 旧库遗留的 html / pptx / pdf 行原样保留（不做行级清理），但新写入一律只允许
+# 本清单内的格式——迁移按「重建 CHECK」处理，见 `_narrow_generations_format_check`。
+GENERATION_FORMATS = ("docx", "markdown")
 
 
 def _generations_format_check_sql() -> str:
@@ -176,20 +179,17 @@ CREATE TABLE IF NOT EXISTS plan_revisions (
 
 CREATE INDEX IF NOT EXISTS idx_plan_revisions_plan ON plan_revisions (plan_id, id);
 
--- 成品（规格 §4；工单 14）：方案确认后生成的最终文件（Word / 单文件 HTML，见 ADR-0003）。
+-- 成品（规格 §4；工单 14）：方案确认后生成的最终文件（ADR-0007 起只收 Word 与 Markdown）。
 -- - plan_id：由哪一份结构化方案生成（方案确认是进入生成阶段的唯一闸门）；
--- - format：成品格式（docx / html），与 ADR-0003 的首版双轨一致；
+-- - format：成品格式（docx / markdown，见 GENERATION_FORMATS）；
 -- - file_path：产物落盘位置（绝对路径；文件访问限定 data/ 白名单）；
--- - template_used：**本次生成实际所用的模板**（规格 US 20「每次生成实际所用模板的记录」），
---   取模板目录下的相对路径（内置默认模板为 `_builtin/minimal-default.docx`）。任务级
---   **临时覆盖**只体现在本列，绝不改写全局默认（术语「默认模板 / 临时覆盖」）。
+-- - template_used：**本次生成实际所用的模板**（规格 US 20「每次生成实际所用模板的记录」）。
+--   Word 成品取模板目录下的相对路径（内置默认模板为 `_builtin/minimal-default.docx`；
+--   ADR-0007 决策 8 起用户不再自备模板，模板机制是 Word 导出的内部依赖）；
+--   Markdown 大纲不走模板，记固定字面量 `plain-text`。
 -- - source：本次成品的**来源**（规格 §4「新增一列记录某次生成是否来自填充」）：
 --   outline（大纲导出：直接渲染方案正文）/ body（正文成品：来自填充的章节正文）。
 --   这一列是「正文成品」与「大纲导出」的唯一区分点，缺省 outline 保持既有行为不变。
--- - page_plan_id：成品所依据的来源页面规划（工单 29，可空）。NULL = 无页面规划的
---   走大纲/方案渲染的成品（如 Word 正文）；非空 = 截图版 PPT 由某一次页面规划而来。
---   这列只追溯「来源规划」，不加 CHECK 引用 page_plans——规划可被增删页重规划出新的，
---   旧成品仍应持有其落库时可回溯的那一次规划。兼容既有库：`_migrate` 补列。
 CREATE TABLE IF NOT EXISTS generations (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id       INTEGER NOT NULL REFERENCES tasks(id),
@@ -197,29 +197,12 @@ CREATE TABLE IF NOT EXISTS generations (
     format        TEXT NOT NULL __GENERATION_FORMAT_CHECK__,
     file_path     TEXT NOT NULL,
     template_used TEXT NOT NULL,
-    page_plan_id  INTEGER,
     source        TEXT NOT NULL DEFAULT 'outline'
                   CHECK (source IN ('outline', 'body')),
     created_at    TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_generations_task ON generations (task_id, id);
-
--- 模板登记（工单 14「名称、格式、是否默认」）：模板 = 样式文件（GLOSSARY）。
--- 系统只管理与应用，从不联网搜模板。字段取最小集：
--- - name：模板文件名（相对 `templates/` 的 posix 相对路径，如 `corp.docx`）；
--- - format：模板格式；本单只接受 docx —— `.dotx` / `.dotm` / `.docm` 打不开
---   （python-docx 校验主部件内容类型，调研 A2 陷阱 1），登记入口即拒。
--- - is_default：是否该格式的**全局默认模板**（同格式至多一个，写入时互斥）。
--- **任务级临时覆盖不写本表**：它只影响单次生成的 `generations.template_used`，
--- 不改变全局默认（术语「临时选择不改变全局默认」）。
-CREATE TABLE IF NOT EXISTS templates (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    name       TEXT NOT NULL UNIQUE,
-    format     TEXT NOT NULL,
-    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
-    created_at TEXT NOT NULL
-);
 
 -- 资料登记（规格 §4；工单 16 / 19 / ADR-0005）：知识库的来源。
 -- - kind：file（本地上传）；网页来源随资料分析链路移除（ADR-0007 决策 3 / 5），
@@ -330,22 +313,11 @@ CREATE TABLE IF NOT EXISTS fill_tasks (
 
 CREATE INDEX IF NOT EXISTS idx_fill_tasks_task ON fill_tasks (task_id, id);
 
--- 页面规划（工单 25 / ADR-0004）：一次「已填充章节 → 页列表」规划的落库。
--- - 一份方案可以先后规划成不同页数（改页数即重新规划），故按 (task_id, plan_id, target_pages)
---   存多行；实际页数**恒等于** target_pages（含封面占一页）。
--- - pages_json：规划后的页列表（封面 + 内容页），每页记 kind / title / chapter_seqs。
---   这是 #26 单页到增删的载体：增删页即改这份 JSON，再由此重截（ADR-0004 决策）。
--- - source：规划依据 = 已填充章节。未填充就请求规划 → 服务层 409，绝不落空规划。
-CREATE TABLE IF NOT EXISTS page_plans (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    task_id       INTEGER NOT NULL REFERENCES tasks(id),
-    plan_id       INTEGER NOT NULL REFERENCES plans(id),
-    target_pages  INTEGER NOT NULL,
-    pages_json    TEXT NOT NULL,
-    created_at    TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_page_plans_task ON page_plans (task_id, id);
+-- ADR-0007 决策 2 / 8（工单 #45）：页面规划与模板登记两张表随演示文稿链路、
+-- 模板管理一并切除。旧库里的遗留表在启动建表时清除（其中的数据不再有任何读者），
+-- 不给死功能留孤儿表。
+DROP TABLE IF EXISTS page_plans;
+DROP TABLE IF EXISTS templates;
 """
 
 
@@ -390,7 +362,8 @@ MIGRATION_COLUMNS: list[tuple[str, str, Callable[[sqlite3.Connection], None]]] =
      lambda c: c.execute("ALTER TABLE tasks ADD COLUMN deleted_at TEXT")),
     ("tasks", "provider_id",
      lambda c: c.execute("ALTER TABLE tasks ADD COLUMN provider_id INTEGER")),
-    # TB-8：文档补「解析器标识」（pypdf / python-pptx / python-docx / plain-text）。
+    # TB-8：文档补「解析器标识」（工单 43 起知识库摄入用检索侧解析：
+    # python-docx / plain-text / markdown；旧库历史行可能仍持 pypdf / python-pptx 旧值）。
     ("documents", "parser",
      lambda c: c.execute("ALTER TABLE documents ADD COLUMN parser TEXT")),
     # 工单 19：知识库资料的索引状态（来源表复用，靠 task_id 为空判定归属）。
@@ -406,9 +379,6 @@ MIGRATION_COLUMNS: list[tuple[str, str, Callable[[sqlite3.Connection], None]]] =
     ("generations", "source",
      lambda c: c.execute(
          "ALTER TABLE generations ADD COLUMN source TEXT NOT NULL DEFAULT 'outline'")),
-    # 工单 29：截图版 PPT 成品登记其来源页面规划。可空；NULL = 无规划的成品。
-    ("generations", "page_plan_id",
-     lambda c: c.execute("ALTER TABLE generations ADD COLUMN page_plan_id INTEGER")),
     # 工单 13：填充中断标记。既有库里的历史填充记录都是「没请求过中断」，
     # 补列缺省 0 与补列前语义一致。
     ("fill_tasks", "cancel_requested",
@@ -433,16 +403,22 @@ def _migrate(connection: sqlite3.Connection) -> None:
         }
         if column not in existing:
             apply_column(connection)
-    _relax_generations_format_check(connection)
+    _narrow_generations_format_check(connection)
 
 
-def _relax_generations_format_check(connection: sqlite3.Connection) -> None:
-    """把既有库的 `generations.format` CHECK 放宽到 `GENERATION_FORMATS`。
+def _narrow_generations_format_check(connection: sqlite3.Connection) -> None:
+    """把既有库的 `generations.format` CHECK 收窄到 `GENERATION_FORMATS`。
 
-    `ALTER TABLE` 不能改约束，故按「新建 → COPY → 弃旧 → 改名」重建该表。旧库可能停在
-    任一历史代际（docx/html，或已含 pptx），这里统一以当前清单为准：
-    - 幂等：CHECK 已覆盖全部格式（所有格式名都出现在表定义里）则直接跳过；
-    - 保留旧表全部数据，并在重建时补上 `page_plan_id`（若旧库还没有）；
+    `ALTER TABLE` 不能改约束，故沿用「新建 → COPY → 弃旧 → 改名」的重建先例
+    （原 `_relax_generations_format_check`，工单 #45 起方向相反：由放宽改收窄）：
+
+    - 幂等：表定义已含当前全部格式（`markdown` 等都出现在表 SQL 里）则直接跳过；
+    - **旧行原样保留，不做行级清理**：旧库遗留的 html / pptx / pdf 成品记录一并 COPY。
+      这些行不在新 CHECK 之内，COPY 期间用 `PRAGMA ignore_check_constraints = ON`
+      临时放行（连接级开关，COPY 完立即关回；新写入从此被 CHECK 拒绝，只允许
+      docx 与 markdown 两种格式）；
+    - 旧库的 `page_plan_id` 列不迁移：它指向的 `page_plans` 表已随演示文稿链路删除，
+      该列不再有任何读者；
     - 重建后补齐索引，与 SCHEMA 对齐。重复运行无副作用。
     """
     sql = connection.execute(
@@ -450,7 +426,7 @@ def _relax_generations_format_check(connection: sqlite3.Connection) -> None:
     ).fetchone()
     table_sql = (sql["sql"] or "") if sql is not None else None
     if table_sql is None or all(name in table_sql for name in GENERATION_FORMATS):
-        return  # 新库或已放宽到当前代际，无需重建。
+        return  # 新库或已收窄到当前代际，无需重建。
 
     create = (
         "CREATE TABLE generations_new ("
@@ -460,32 +436,30 @@ def _relax_generations_format_check(connection: sqlite3.Connection) -> None:
         f"format        TEXT NOT NULL {_generations_format_check_sql()},"
         "file_path     TEXT NOT NULL,"
         "template_used TEXT NOT NULL,"
-        "page_plan_id  INTEGER,"
         "source        TEXT NOT NULL DEFAULT 'outline'"
         "               CHECK (source IN ('outline', 'body')),"
         "created_at    TEXT NOT NULL"
         ")"
     )
-    # 旧库若已有 page_plan_id（工单 29 之后建的表），必须原样搬过去，不能写成 NULL
-    # ——那会把已登记的「来源页面规划」静默抹掉。旧库没有这列时才用 NULL 填充。
-    # 必须在 DROP 旧表**之前**读列清单。
-    existing_columns = {
-        row["name"] for row in connection.execute("PRAGMA table_info(generations)").fetchall()
-    }
-    page_plan_expr = "page_plan_id" if "page_plan_id" in existing_columns else "NULL"
 
     connection.execute("DROP TABLE IF EXISTS generations_new")
     connection.execute(create)
-    connection.execute(
-        f"""
-        INSERT INTO generations_new
-            (id, task_id, plan_id, format, file_path, template_used,
-             source, page_plan_id, created_at)
-        SELECT id, task_id, plan_id, format, file_path, template_used,
-               source, {page_plan_expr}, created_at
-        FROM generations
-        """
-    )
+    # 旧行里的 html / pptx / pdf 不在新 CHECK 内：仅 COPY 这一条语句放行，
+    # 数据行原样保留；之后 CHECK 立即恢复生效，新写入只允许当前两种格式。
+    connection.execute("PRAGMA ignore_check_constraints = ON")
+    try:
+        connection.execute(
+            """
+            INSERT INTO generations_new
+                (id, task_id, plan_id, format, file_path, template_used,
+                 source, created_at)
+            SELECT id, task_id, plan_id, format, file_path, template_used,
+                   source, created_at
+            FROM generations
+            """
+        )
+    finally:
+        connection.execute("PRAGMA ignore_check_constraints = OFF")
     connection.execute("DROP TABLE generations")
     connection.execute("ALTER TABLE generations_new RENAME TO generations")
     # 重建后补齐既有库可能缺的索引（保留一致性，与 SCHEMA 对齐）。
