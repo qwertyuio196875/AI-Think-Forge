@@ -1,12 +1,14 @@
-"""知识库路由（工单 19 入库与清单；工单 20 嵌入写入）。
+"""知识库路由（工单 19 入库与清单；工单 20 嵌入写入；工单 43 摄入迁入检索侧）。
 
 术语（GLOSSARY）：**知识库** = 用户显式添加的本地资料集合，含分块与检索索引。
 归属约定（ADR-0005）：知识库资料复用 `sources` / `documents` / `document_chunks`，
 以**不隶属任何任务**（`sources.task_id IS NULL`）表示；不新建平行表族。
 
 纪律：
-- 分块复用资料分析同一条管线（`analysis/chunking.py`：目标 1200 / 上限 1800，
-  按标题边界切），本模块不另造分块器；
+- 解析与分块用**检索侧自己的实现**（`retrieval/parsing.py`、`retrieval/chunking.py`：
+  目标 1200 / 上限 1800，按标题边界切），不再依赖资料分析模块（ADR-0007 决策 5）；
+  分块口径与迁移前一致，金样钉在 `fixtures/chunking-golden/`；
+- 摄入只收 `.md` / `.txt` / `.docx`，其他格式在上传口明确拒绝并提示支持格式；
 - 上传即入库：解析 + 建分块 + 写向量一次完成，全成功为「已入库」；
 - **解析或索引失败不丢资料**：文件已落盘、来源与文档已入库，状态置「索引失败」
   并附可读原因，返回 201 让用户看得到、读得到，绝不静默吞掉（验收②）；
@@ -22,9 +24,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 
-from app.analysis.chunking import build_chunks
-from app.analysis.parsing import SUPPORTED_SUFFIXES, ParseError, parse_document
-from app.analysis.service import primary_unrecognized, unrecognized_parts
 from app.api.deps import (
     AnalysisRepositoryDep,
     DataDirDep,
@@ -48,6 +47,14 @@ from app.models.knowledge import (
     KnowledgeUploadResponse,
 )
 from app.providers.embedding_client import EmbeddingError
+from app.retrieval.chunking import build_chunks
+from app.retrieval.parsing import (
+    SUPPORTED_SUFFIXES,
+    ParseError,
+    parse_document,
+    primary_unrecognized,
+    unrecognized_parts,
+)
 from app.security.uploads import (
     UploadError,
     read_upload,
@@ -267,7 +274,7 @@ def upload_source(
     data_dir: DataDirDep,
     file: Annotated[UploadFile, File()],
 ) -> KnowledgeUploadResponse:
-    """上传一份资料并入知识库（TXT / MD / DOCX / PDF / PPTX，50MB 上限）。
+    """上传一份资料并入知识库（MD / TXT / DOCX，50MB 上限）。
 
     解析失败同样返回 201：文件与来源已入库，状态为「索引失败」并带可读原因，
     用户可以删掉重传，资料本身不会凭空消失。嵌入失败同理——分块保留、向量不写，

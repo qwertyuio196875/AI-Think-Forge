@@ -4,7 +4,8 @@
 `data/`、`templates/` 白名单。本模块把这两条规则收在一处，供资料分析与模板上传
 共用同一套口径，避免两个入口的校验渐渐漂移。
 
-只做「能不能收、落到哪」；解析成功与否由 `app.analysis.parsing` 负责。
+只做「能不能收、落到哪」；解析成功与否由各入口自己的解析实现负责
+（知识库 `app.retrieval.parsing`、资料分析 `app.analysis.parsing`）。
 """
 
 from __future__ import annotations
