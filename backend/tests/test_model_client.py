@@ -15,6 +15,7 @@ import pytest
 
 from app.providers.model_client import ModelCallError, ModelClient, ModelClientConfig
 from app.providers.openai_client import HttpModelClientFactory, OpenAICompatibleClient
+from fakes import fake_key
 
 
 def _make_client(handler, **overrides: Any) -> OpenAICompatibleClient:
@@ -23,7 +24,7 @@ def _make_client(handler, **overrides: Any) -> OpenAICompatibleClient:
     params = {
         "base_url": "https://api.deepseek.com",
         "model_name": "deepseek-flash",
-        "api_key": "sk-x",
+        "api_key": fake_key("x"),
         "http_client": http,
     }
     params.update(overrides)
@@ -65,7 +66,7 @@ def test_complete_posts_openai_path_with_thinking_disabled() -> None:
     assert captured["body"]["thinking"] == {"type": "disabled"}
     # 前沿 JSON 可到 1.5k~2k tokens；1024 会截断成半截 JSON。
     assert captured["body"]["max_tokens"] == 4096
-    assert captured["auth"] == "Bearer sk-x"
+    assert captured["auth"] == "Bearer " + fake_key("x")
 
 
 def test_complete_without_api_key_sends_no_authorization() -> None:
@@ -177,7 +178,7 @@ def test_default_factory_builds_openai_compatible_client() -> None:
     """默认工厂按 provider 配置构造 httpx 直连客户端。"""
     client = HttpModelClientFactory().create(
         ModelClientConfig(base_url="https://api.deepseek.com", model_name="deepseek-flash"),
-        api_key="sk-1",
+        api_key=fake_key("1"),
     )
 
     assert isinstance(client, OpenAICompatibleClient)

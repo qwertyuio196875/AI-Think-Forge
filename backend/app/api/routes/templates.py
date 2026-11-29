@@ -25,7 +25,7 @@ from app.generation.templates import (
     validate_template_file,
 )
 from app.models.generation import (
-    Template,
+    TemplateEntry,
     TemplateListResponse,
     TemplateRegisterRequest,
     TemplateRegisterResponse,
@@ -48,13 +48,13 @@ def list_templates(
     registered = {record["name"]: record for record in template_repository.list_all()}
     discovered = discover_templates(templates_dir)
 
-    items: list[Template] = []
+    items: list[TemplateEntry] = []
     seen: set[str] = set()
     for entry in discovered:
         seen.add(entry["name"])
         record = registered.get(entry["name"])
         items.append(
-            Template(
+            TemplateEntry(
                 **entry,
                 is_default=bool(record and record["is_default"]),
                 registered=record is not None,
@@ -66,7 +66,7 @@ def list_templates(
         if name in seen:
             continue
         items.append(
-            Template(
+            TemplateEntry(
                 name=name,
                 format=record["format"],
                 is_default=bool(record["is_default"]),
@@ -98,7 +98,7 @@ def register_template(
     default = template_repository.get_default(registered["format"])
 
     return TemplateRegisterResponse(
-        template=Template(
+        template=TemplateEntry(
             **record,
             is_default=bool(registered["is_default"]),
             registered=True,
@@ -153,7 +153,7 @@ def upload_template(
     registered = template_repository.register(filename, "docx", is_default=False)
     default = template_repository.get_default("docx")
     return TemplateRegisterResponse(
-        template=Template(
+        template=TemplateEntry(
             name=filename,
             format="docx",
             is_default=bool(registered["is_default"]),
@@ -176,7 +176,7 @@ def set_default_template(
     registered = template_repository.register(record["name"], record["format"], is_default=True)
 
     return TemplateRegisterResponse(
-        template=Template(
+        template=TemplateEntry(
             **record,
             is_default=bool(registered["is_default"]),
             registered=True,

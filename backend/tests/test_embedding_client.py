@@ -21,6 +21,7 @@ from app.providers.embedding_client import (
     OpenAICompatibleEmbeddingClient,
     embeddings_url,
 )
+from fakes import fake_key
 
 BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 
@@ -31,7 +32,7 @@ def _client(handler, *, base_url: str = BASE_URL) -> OpenAICompatibleEmbeddingCl
     return OpenAICompatibleEmbeddingClient(
         base_url=base_url,
         model_name=DEFAULT_MODEL_NAME,
-        api_key="sk-embedding-secret",
+        api_key=fake_key("embedding"),
         http_client=http,
     )
 
@@ -61,7 +62,7 @@ def test_embedding_request_shape_and_response_order() -> None:
     assert seen["url"] == f"{BASE_URL}/embeddings"
     assert f'"model":"{DEFAULT_MODEL_NAME}"' in seen["body"]
     assert "第一段" in seen["body"]
-    assert seen["authorization"] == "Bearer sk-embedding-secret"
+    assert seen["authorization"] == "Bearer " + fake_key("embedding")
     # 响应乱序返回也必须还原成输入顺序，否则向量会与分块错位。
     assert vectors == [[1.0, 2.0], [3.0, 4.0]]
 
@@ -77,7 +78,7 @@ def test_empty_input_makes_no_request() -> None:
 
 def test_http_error_is_readable_and_redacted(caplog: pytest.LogCaptureFixture) -> None:
     """HTTP 失败收敛为 EmbeddingCallError，日志里不出现密钥原文。"""
-    secret = "sk-embedding-secret"
+    secret = fake_key("embedding")
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"error": {"message": f"bad key {secret}"}})

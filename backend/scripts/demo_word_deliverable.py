@@ -190,7 +190,12 @@ def _strip_styles(src: Path, dst: Path) -> None:
     with zipfile.ZipFile(src) as archive:
         parts = {name: archive.read(name) for name in archive.namelist()}
 
-    root = ElementTree.fromstring(parts["word/styles.xml"])
+    styles = parts["word/styles.xml"]
+    # XML 实体扩展防护：styles.xml 来自本脚本自己生成的 docx，但仍拒绝任何
+    # 带 DTD / 实体声明的 XML（标准库 ElementTree 不拦内部实体扩展）。
+    if b"<!DOCTYPE" in styles or b"<!ENTITY" in styles:
+        raise ValueError("styles.xml 含 DTD 或实体声明，拒绝解析")
+    root = ElementTree.fromstring(styles)
     w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     for style in list(root.findall(f"{w}style")):
         name_element = style.find(f"{w}name")

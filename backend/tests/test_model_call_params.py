@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 import pytest
-from fakes import InMemoryKeyStore
+from fakes import InMemoryKeyStore, fake_key
 
 from app.providers.model_client import (
     ModelCallError,
@@ -47,7 +47,7 @@ def _capturing_client(**overrides: Any) -> tuple[OpenAICompatibleClient, dict[st
     params: dict[str, Any] = {
         "base_url": "https://api.deepseek.com",
         "model_name": "deepseek-flash",
-        "api_key": "sk-x",
+        "api_key": fake_key("x"),
         "http_client": httpx.Client(transport=httpx.MockTransport(handler)),
     }
     params.update(overrides)

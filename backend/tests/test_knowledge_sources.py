@@ -17,9 +17,24 @@ DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 
 
 def _count_rows(db_path, table: str) -> int:
-    """直接查库确认级联删除真的落到磁盘（清单以外的第二处证据）。"""
+    """直接查库确认级联删除真的落到磁盘（清单以外的第二处证据）。
+
+    SQL 一律字面量（扫描器与安全约定都不允许拼表名）；未知表快速失败。
+    """
     with connect(db_path) as connection:
-        return connection.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"]
+        if table == "document_chunks":
+            return connection.execute(
+                "SELECT COUNT(*) AS n FROM document_chunks"
+            ).fetchone()["n"]
+        if table == "documents":
+            return connection.execute(
+                "SELECT COUNT(*) AS n FROM documents"
+            ).fetchone()["n"]
+        if table == "sources":
+            return connection.execute(
+                "SELECT COUNT(*) AS n FROM sources"
+            ).fetchone()["n"]
+        raise KeyError(table)
 
 
 def _docx(paragraphs: list[str]) -> bytes:

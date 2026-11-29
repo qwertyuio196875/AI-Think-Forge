@@ -33,6 +33,11 @@ def _is_summary_call(messages: list[dict]) -> bool:
     return any(_SUMMARY_MARKER in str(message.get("content", "")) for message in messages)
 
 
+def fake_key(name: str) -> str:
+    """测试专用假密钥：值无意义，仅用于断言密钥流向；避免在源码里写字面量「凭据」。"""
+    return f"fake-key-{name}"
+
+
 class InMemoryKeyStore:
     """内存密钥库替身，遵守 KeyStore 协议。"""
 

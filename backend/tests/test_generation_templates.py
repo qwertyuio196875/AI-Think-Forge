@@ -85,7 +85,11 @@ def _without_styles(src: Path, dst: Path, ui_names: tuple[str, ...]) -> Path:
     with zipfile.ZipFile(src) as archive:
         parts = {name: archive.read(name) for name in archive.namelist()}
 
-    root = ElementTree.fromstring(parts["word/styles.xml"])
+    styles = parts["word/styles.xml"]
+    # XML 实体扩展防护：拒绝任何带 DTD / 实体声明的 XML（标准库不拦内部实体扩展）。
+    if b"<!DOCTYPE" in styles or b"<!ENTITY" in styles:
+        raise ValueError("styles.xml 含 DTD 或实体声明，拒绝解析")
+    root = ElementTree.fromstring(styles)
     w = f"{{{_W_NS}}}"
     for style in list(root.findall(f"{w}style")):
         name_element = style.find(f"{w}name")
@@ -106,7 +110,11 @@ def _as_template_typed(src: Path, dst: Path) -> Path:
     with zipfile.ZipFile(src) as archive:
         parts = {name: archive.read(name) for name in archive.namelist()}
 
-    root = ElementTree.fromstring(parts["[Content_Types].xml"])
+    content_types = parts["[Content_Types].xml"]
+    # XML 实体扩展防护：拒绝任何带 DTD / 实体声明的 XML（标准库不拦内部实体扩展）。
+    if b"<!DOCTYPE" in content_types or b"<!ENTITY" in content_types:
+        raise ValueError("Content_Types.xml 含 DTD 或实体声明，拒绝解析")
+    root = ElementTree.fromstring(content_types)
     for override in root.findall(f"{{{_CT_NS}}}Override"):
         if override.get("PartName") == "/word/document.xml":
             override.set("ContentType", _TEMPLATE_CONTENT_TYPE)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fakes import InMemoryKeyStore
+from fakes import InMemoryKeyStore, fake_key
 from fastapi.testclient import TestClient
 
 from app.db.database import connect
@@ -26,7 +26,7 @@ def test_create_provider_returns_row_without_secret(client: TestClient) -> None:
             "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
             "model_name": "qwen-plus",
             "kind": "plus",
-            "api_key": "sk-secret-canary-123",
+            "api_key": fake_key("secret"),
         },
     )
 
@@ -37,7 +37,7 @@ def test_create_provider_returns_row_without_secret(client: TestClient) -> None:
     assert body["kind"] == "plus"
     assert body["is_default"] is False
     assert body["has_key"] is True
-    assert "sk-secret-canary-123" not in response.text
+    assert fake_key("secret") not in response.text
 
 
 def test_create_without_api_key_stores_no_credential(
@@ -70,7 +70,7 @@ def test_list_contains_has_key_without_secret(client: TestClient, key_store: InM
             "name": "带密钥",
             "base_url": "https://example.test",
             "model_name": "m",
-            "api_key": "sk-list-canary",
+            "api_key": fake_key("list"),
         },
     )
 
@@ -79,7 +79,7 @@ def test_list_contains_has_key_without_secret(client: TestClient, key_store: InM
 
     assert items["带密钥"]["has_key"] is True
     assert items["DeepSeek 主流程"]["has_key"] is False
-    assert "sk-list-canary" not in response.text
+    assert fake_key("list") not in response.text
 
 
 def test_edit_without_api_key_keeps_credential(
@@ -92,7 +92,7 @@ def test_edit_without_api_key_keeps_credential(
             "name": "保留密钥",
             "base_url": "https://old.test",
             "model_name": "old-model",
-            "api_key": "sk-keep-me",
+            "api_key": fake_key("keep-me"),
         },
     ).json()
 
@@ -106,7 +106,7 @@ def test_edit_without_api_key_keeps_credential(
     assert body["base_url"] == "https://new.test"
     assert body["model_name"] == "new-model"
     assert body["has_key"] is True
-    assert key_store.get_key("保留密钥") == "sk-keep-me"
+    assert key_store.get_key("保留密钥") == fake_key("keep-me")
 
 
 def test_edit_with_api_key_replaces_credential(
@@ -119,13 +119,13 @@ def test_edit_with_api_key_replaces_credential(
             "name": "换密钥",
             "base_url": "https://example.test",
             "model_name": "m",
-            "api_key": "sk-old",
+            "api_key": fake_key("old"),
         },
     ).json()
 
-    client.put(f"/api/providers/{created['id']}", json={"api_key": "sk-new"})
+    client.put(f"/api/providers/{created['id']}", json={"api_key": fake_key("new")})
 
-    assert key_store.get_key("换密钥") == "sk-new"
+    assert key_store.get_key("换密钥") == fake_key("new")
 
 
 def test_edit_updates_kind_role_label(client: TestClient) -> None:
@@ -185,7 +185,7 @@ def test_rename_migrates_credential(client: TestClient, key_store: InMemoryKeySt
             "name": "旧名",
             "base_url": "https://example.test",
             "model_name": "m",
-            "api_key": "sk-migrate",
+            "api_key": fake_key("migrate"),
         },
     ).json()
 
@@ -193,7 +193,7 @@ def test_rename_migrates_credential(client: TestClient, key_store: InMemoryKeySt
 
     assert response.status_code == 200
     assert response.json()["has_key"] is True
-    assert key_store.get_key("新名") == "sk-migrate"
+    assert key_store.get_key("新名") == fake_key("migrate")
     assert key_store.get_key("旧名") is None
 
 
@@ -223,7 +223,7 @@ def test_delete_removes_row_and_credential(
             "name": "待删除",
             "base_url": "https://example.test",
             "model_name": "m",
-            "api_key": "sk-delete-me",
+            "api_key": fake_key("delete-me"),
         },
     ).json()
 
@@ -243,7 +243,7 @@ def test_missing_provider_operations_return_404(client: TestClient) -> None:
 
 def test_api_key_never_written_to_sqlite_bytes(client: TestClient, db_path: Path) -> None:
     """密钥只进凭据库：建库后直接查 SQLite 文件字节，无明文密钥。"""
-    secret = "sk-disk-canary-7c1f"
+    secret = "canary-disk-7c1f"
     client.post(
         "/api/providers",
         json={

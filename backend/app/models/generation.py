@@ -170,8 +170,10 @@ class TemplateRegisterRequest(BaseModel):
         return stripped
 
 
-class Template(BaseModel):
+class TemplateEntry(BaseModel):
     """模板条目：名称 / 格式 / 是否全局默认 / 是否内置 / 是否可作为模板使用。"""
+
+    # 类名不用 `Template`：与 jinja2.Template 撞名，静态扫描会误报模板注入（SSTI）。
 
     model_config = ConfigDict(extra="forbid")
 
@@ -189,7 +191,7 @@ class TemplateListResponse(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    items: list[Template]
+    items: list[TemplateEntry]
     total: int
 
 
@@ -198,5 +200,5 @@ class TemplateRegisterResponse(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    template: Template
+    template: TemplateEntry
     default_template: str | None

@@ -358,7 +358,11 @@ def test_plan_sections_map_to_slides_with_speaker_notes(
     assert text.count('class="speaker-notes"') == body["slides"]
 
     # 产物是 UTF-8 且能被 XML 解析器当作 XHTML 片段读取（结构未损坏的旁证）
-    assert ElementTree.fromstring(f"<root>{_first_slide(text)}</root>") is not None
+    first_slide = _first_slide(text)
+    # XML 实体扩展防护：拒绝任何带 DTD / 实体声明的 XML（标准库不拦内部实体扩展）。
+    if "<!DOCTYPE" in first_slide or "<!ENTITY" in first_slide:
+        raise ValueError("幻灯片片段含 DTD 或实体声明，拒绝解析")
+    assert ElementTree.fromstring(f"<root>{first_slide}</root>") is not None
 
 
 def _first_slide(text: str) -> str:
