@@ -121,11 +121,17 @@ def accepted_citations(messages: list[dict]) -> list[dict]:
 
 
 def frontier_for_round(messages: list[dict], round_no: int) -> list[FrontierQuestion] | None:
-    """取某轮 assistant 消息中的前沿问题集；该轮无提问则返回 None。"""
+    """取某轮 assistant 消息中的前沿问题集；该轮无提问则返回 None。
+
+    **取最后一份**：同一轮理论上只有一份提问，但「发起」与「重试发起第一轮」
+    并发时会落两次（真实故障）。对话复原（`rounds_from_messages`）也取最后
+    一份，提交校验必须与之同源，否则用户看到 3 题、后端却按 4 题校验，永远 422。
+    """
+    frontier: list[FrontierQuestion] | None = None
     for message in messages:
         if message["round_no"] == round_no and message["role"] == "assistant":
-            return frontier_from_content(message["content"])
-    return None
+            frontier = frontier_from_content(message["content"])
+    return frontier
 
 
 def build_dialogue(task_id: int, messages: list[dict]) -> Dialogue:

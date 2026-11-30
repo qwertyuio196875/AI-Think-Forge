@@ -16,6 +16,7 @@ from pathlib import Path
 from fakes import ScriptedModelClient
 from fastapi.testclient import TestClient
 
+from app.db.message_repository import MessageRepository
 from app.grilling import prompts
 from app.main import create_app
 
@@ -177,6 +178,46 @@ def test_submit_answers_count_must_match_frontier(
     )
 
     assert response.status_code == 422
+
+
+def test_answers_follow_latest_frontier_when_round_was_asked_twice(
+    grilling_client: TestClient, scripted_model_client: ScriptedModelClient, db_path: Path
+) -> None:
+    """同一轮落了两份提问（并发重试）时，按**最新**那份收回答，不再 422。
+
+    真实故障：发起第一轮与「重试发起第一轮」并发跑，同一 round_no 落了两次
+    assistant 消息（4 题、3 题）。对话复原取最后一份（前端于是显示 3 题），
+    而提交校验取第一份（4 题），用户答完 3 题永远 422「回答数量（3）与前沿
+    问题数量（4）不一致」，任务卡死。
+    """
+    scripted_model_client.set_result(
+        _frontier_json(
+            ("A", "qa", "ra"),
+            ("B", "qb", "rb"),
+            ("C", "qc", "rc"),
+            ("D", "qd", "rd"),
+        )
+    )
+    task_id = grilling_client.post("/api/grilling/tasks", json={"idea": IDEA}).json()["task"][
+        "id"
+    ]
+    # 模拟并发重试：同一轮又落了一份 3 题的前沿
+    MessageRepository(db_path).append(
+        task_id,
+        1,
+        "assistant",
+        _frontier_json(("A", "qa", "ra"), ("B", "qb", "rb"), ("C", "qc", "rc")),
+    )
+
+    dialogue = grilling_client.get(f"/api/grilling/tasks/{task_id}/dialogue").json()
+    assert len(dialogue["rounds"][0]["frontier"]) == 3
+
+    response = grilling_client.post(
+        f"/api/grilling/tasks/{task_id}/answers",
+        json={"round_no": 1, "answers": ["答A", "答B", "答C"]},
+    )
+
+    assert response.status_code == 200
 
 
 def test_dialogue_for_missing_task_returns_404(grilling_client: TestClient) -> None:
