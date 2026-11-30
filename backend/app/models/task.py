@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class TaskKind(str, Enum):
-    """任务类型：主题创作（ADR-0007 决策 3 起资料分析不再是任务类型）。
+    """任务类型：思考收敛（ADR-0007 决策 3 起资料分析不再是任务类型）。
 
     库值 `creation` 与英文标识符保持不变（ADR-0007 决策 1，不做数据迁移）；
     旧库里遗留的 `analysis` 行由旧约束保留，新库建表只允许 `creation`。
