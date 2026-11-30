@@ -28,6 +28,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -42,20 +43,25 @@ if hasattr(sys.stdout, "reconfigure"):
 
 BASE_URL = os.environ.get("SMOKE_BASE_URL", "http://127.0.0.1:8720").rstrip("/")
 TARGET_LENGTH = 1200
-MAX_ROUNDS = 8
+MAX_ROUNDS = 12
 
 IDEA = (
     "给团队写一份内部分享：为什么我们把资料分析、演示文稿这些支线砍掉，"
     "只保留『理清思路』这一条主链路"
 )
+# 收敛靠用户明确关闸：只顺着推荐答会引出下一轮新问题，所以每条回答都
+# 带一句「不再补充、按现有信息出方案」，模拟一个知道该收手的真实用户。
+CLOSING = "没有更多补充，请不要再追问，按现有信息直接产出方案。"
 FALLBACK_ANSWER = "就按推荐方向定，细节在方案里展开。"
 
+# 嵌入模型可留空：留空时知识库会明确降级为关键词检索（#46 AC⑤），
+# 冒烟照常跑，只是 retrieval_status 应显示降级而不是向量命中。
 ENV_LABELS = {
     "SMOKE_API_BASE_URL": "模型服务 Base URL",
     "SMOKE_API_KEY": "API Key",
     "SMOKE_MODEL": "对话模型",
-    "SMOKE_EMBEDDING_MODEL": "嵌入模型",
 }
+OPTIONAL_ENV_LABELS = {"SMOKE_EMBEDDING_MODEL": "嵌入模型（可留空）"}
 
 
 class SmokeFailure(Exception):
@@ -121,6 +127,26 @@ def call(
         return status_code, json.loads(payload.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return status_code, {"_raw": payload[:200].decode("utf-8", "replace")}
+
+
+def call_model_step(
+    method: str,
+    path: str,
+    body: dict | None = None,
+    *,
+    timeout: float = 300,
+    attempts: int = 3,
+) -> tuple[int, object]:
+    """模型参与的步骤允许重试：真实模型偶尔漏字段/被截断，502 时状态未提交，
+    照产品给用户的提示「请重试」重发即可；4xx 与解析成功的响应立即返回。"""
+    code, resp = call(method, path, body, timeout=timeout)
+    for _ in range(attempts - 1):
+        if code != 502:
+            break
+        print(f"  502 重试：{detail_text(resp)}", flush=True)
+        time.sleep(3)
+        code, resp = call(method, path, body, timeout=timeout)
+    return code, resp
 
 
 def detail_text(payload: object) -> str:
@@ -221,7 +247,7 @@ def smoke_config(cfg: dict) -> None:
 
 def smoke_main_chain() -> tuple[int, int]:
     """拷问收敛 → 方案确认 → 章节/填充 → docx/markdown 成品。返回 (task_id, 首章 seq)。"""
-    code, start = call("POST", "/api/grilling/tasks", start_payload(IDEA), timeout=300)
+    code, start = call_model_step("POST", "/api/grilling/tasks", start_payload(IDEA), timeout=300)
     check(
         "POST /api/grilling/tasks",
         code in (200, 201),  # 路由实际返回 201
@@ -236,7 +262,7 @@ def smoke_main_chain() -> tuple[int, int]:
     for _ in range(MAX_ROUNDS):
         round_no = int(rnd["round_no"])
         questions = rnd.get("frontier") or []
-        answers = [q.get("recommended_answer") or FALLBACK_ANSWER for q in questions]
+        answers = [(q.get("recommended_answer") or FALLBACK_ANSWER) + CLOSING for q in questions]
         code, _resp = call(
             "POST",
             f"/api/grilling/tasks/{task_id}/answers",
@@ -245,7 +271,7 @@ def smoke_main_chain() -> tuple[int, int]:
         )
         check(f"POST answers 第 {round_no} 轮", code == 200, f"{len(answers)} 答")
 
-        code, adv = call("POST", f"/api/grilling/tasks/{task_id}/advance", timeout=300)
+        code, adv = call_model_step("POST", f"/api/grilling/tasks/{task_id}/advance", timeout=300)
         check(
             f"POST advance 第 {round_no} 轮",
             code == 200,
@@ -322,7 +348,7 @@ def smoke_main_chain() -> tuple[int, int]:
         else f"HTTP {code} {detail_text(fill)}",
     )
 
-    code, run = call("POST", f"/api/tasks/{task_id}/fill/run", timeout=600)
+    code, run = call_model_step("POST", f"/api/tasks/{task_id}/fill/run", timeout=600)
     run_status = run.get("status") if isinstance(run, dict) else None
     run_detail = (
         f"status={run.get('status_label')} {run.get('completed_sections')}/{run.get('total_sections')} 章"
@@ -391,17 +417,23 @@ _FACT = (
 
 
 def smoke_knowledge(task_id: int, first_seq: int) -> None:
+    # 资料正文取「本章标题 + 要点」：检索查询正是这段文字（fill/service.py 的
+    # sections/references 用 title + key_points 做 query），这样才能证明引用可命中。
+    code, sections = call("GET", f"/api/tasks/{task_id}/sections")
+    items = sections.get("items", []) if isinstance(sections, dict) else []
+    section = next((i for i in items if int(i.get("seq", 0)) == first_seq), {})
+    fact = (f"{section.get('title', '')} {section.get('key_points', '')}\n\n{_FACT}").strip()
     uploaded: list[int] = []
     try:
         with tempfile.TemporaryDirectory() as tmp_dir:
             md_path = Path(tmp_dir) / "smoke_note.md"
-            md_path.write_text(f"# 收口决定\n\n{_FACT}\n", encoding="utf-8")
+            md_path.write_text(f"# 收口决定\n\n{fact}\n", encoding="utf-8")
             txt_path = Path(tmp_dir) / "smoke_note.txt"
-            txt_path.write_text(f"{_FACT}\n", encoding="utf-8")
+            txt_path.write_text(f"{fact}\n", encoding="utf-8")
             docx_path = Path(tmp_dir) / "smoke_note.docx"
             document = docx.Document()
             document.add_heading("收口决定", level=1)
-            document.add_paragraph(_FACT)
+            document.add_paragraph(fact)
             document.save(docx_path)
 
             for path in (md_path, txt_path, docx_path):
@@ -446,14 +478,19 @@ def smoke_knowledge(task_id: int, first_seq: int) -> None:
         )
         cards = refs.get("cards", []) if isinstance(refs, dict) else []
         check(
-            f"POST sections/{first_seq}/references",
-            code == 200,
+            f"POST sections/{first_seq}/references 能召回引用",
+            code == 200 and len(cards) >= 1,
             f"retrieval_status={refs.get('retrieval_status')} 卡片 {len(cards)} 条"
             if code == 200
             else f"HTTP {code} {detail_text(refs)}",
         )
         if cards:
             first = cards[0]
+            check(
+                "引用可追溯到上传的资料",
+                "smoke_note" in str(first.get("name", "")),
+                f"chunk_id={first.get('chunk_id')} 来源={first.get('name')}",
+            )
             print(
                 f"  首条卡片：chunk_id={first.get('chunk_id')} 来源={first.get('name')}"
                 f" 正文前 80 字={first.get('text', '')[:80]}",
@@ -483,7 +520,7 @@ def load_config() -> dict:
         "base_url": os.environ["SMOKE_API_BASE_URL"],
         "api_key": os.environ["SMOKE_API_KEY"],
         "model": os.environ["SMOKE_MODEL"],
-        "embedding_model": os.environ["SMOKE_EMBEDDING_MODEL"],
+        "embedding_model": os.environ.get("SMOKE_EMBEDDING_MODEL", ""),
     }
 
 
