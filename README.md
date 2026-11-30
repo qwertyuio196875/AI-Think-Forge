@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![Vue](https://img.shields.io/badge/Vue-3.5-42B883?logo=vuedotjs&logoColor=white)
-![Backend tests](https://img.shields.io/badge/backend_tests-431-2EA043)
+![Backend tests](https://img.shields.io/badge/backend_tests-435-2EA043)
 ![Frontend tests](https://img.shields.io/badge/frontend_tests-116-2EA043)
 ![Status](https://img.shields.io/badge/status-v1.2-0B7285)
 
@@ -13,7 +13,7 @@
 
 大多数 AI 写作工具从一句话直接跳到成品；理清思路把中间那一步——**把需求问清楚**——做成可检查、可修改、可复现的流程：拷问式对话收敛需求 → 结构化方案 → 显式确认 → 逐章写作 → Word / Markdown。
 
-整个应用只有一个工作台页面：主区是一条主链路（拷问 → 方案确认 → 填充 → 导出），左侧抽屉放历史任务与知识库，右上是模型配置。任务、对话、方案与章节落本地 SQLite，上传资料与成品落 `data/`。模型配置只有一份（OpenAI 兼容），密钥存系统凭据管理器或 `.env`，不写数据库。
+整个应用只有一个工作台页面：顶栏的「历史与知识库」打开左抽屉、「新任务」随时另起一个任务，右上齿轮是模型配置；主区是一条主链路（拷问 → 方案确认 → 填充 → 导出）。任务、对话、方案与章节落本地 SQLite，上传资料与成品落 `data/`。模型配置只有一份（OpenAI 兼容），密钥存系统凭据管理器或 `.env`，不写数据库。
 
 > 唯一的外发通道是模型与嵌入调用：提示词和待索引文本会发送给所配置的服务商。除此之外不联网。
 
@@ -146,7 +146,8 @@ backend/
     generation/   # Word 正文与 Markdown 大纲导出
     providers/    # OpenAI 兼容客户端、单配置密钥与连接错误分类
     db/ · models/ · security/ · config.py · model_config.py
-  tests/          # 431 项，进程内 HTTP + fake 注入
+  tests/          # 435 项，进程内 HTTP + fake 注入
+  scripts/        # smoke_closeout.py：真实服务 + 真实模型的收口冒烟
 frontend/
   src/{layouts,views,components,api,utils}
   tests/          # 116 项纯函数测试
@@ -190,9 +191,12 @@ cd frontend
 npm run test:unit
 npm run type-check
 npm run build
+
+# 收口冒烟（需先起 8720 服务并配好模型；不联网的先跑自检）
+backend\.venv\Scripts\python.exe backend\scripts\smoke_closeout.py --self-check
 ```
 
-- 后端 431 项、前端 116 项；`ruff` 全绿，`vue-tsc` 零错误。
+- 后端 435 项、前端 116 项；`ruff` 全绿，`vue-tsc` 零错误。
 - 测试接缝在 HTTP API 边界：进程内客户端驱动，不起真实端口、不联网、不启动浏览器。
 - 模型与嵌入都是可注入的 fake；测试零真实花费。
 - 不对模型输出的语义质量做自动断言——语义由人看证据链验收。
