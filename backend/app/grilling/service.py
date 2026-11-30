@@ -182,7 +182,7 @@ def start_first_round(
     model_name: str | None = None,
     retrieval=None,
 ) -> FrontierRound:
-    """发起主题创作的第一轮：落种子输入 → 跑状态机 → 返回前沿问题集。
+    """发起思考收敛任务的第一轮：落种子输入 → 跑状态机 → 返回前沿问题集。
 
     `retrieval`（工单 23）为 None 时不检索：没有知识库也能正常拷问，
     引用卡片为空即可——这不是特例分支，而是「知识库可选」的正常形态。

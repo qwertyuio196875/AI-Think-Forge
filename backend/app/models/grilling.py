@@ -131,7 +131,7 @@ class Dialogue(BaseModel):
 
 
 class GrillingStartRequest(BaseModel):
-    """一句话 / 一段描述发起主题创作。"""
+    """一句话 / 一段描述发起思考收敛。"""
 
     model_config = ConfigDict(extra="forbid")
 

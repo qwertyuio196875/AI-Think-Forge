@@ -51,7 +51,7 @@ def _empty_frontier_json() -> str:
 
 
 def _start(client: TestClient, scripted: ScriptedModelClient, *results: str) -> int:
-    """发起主题创作并返回任务 id（脚本按调用顺序给出）。"""
+    """发起思考收敛并返回任务 id（脚本按调用顺序给出）。"""
     scripted.set_sequence(*results)
     response = client.post("/api/grilling/tasks", json={"idea": IDEA})
     assert response.status_code == 201

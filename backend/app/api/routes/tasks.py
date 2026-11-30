@@ -41,7 +41,7 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=Task)
 def create_task(payload: TaskCreate, repository: TaskRepositoryDep) -> Task:
-    """新建任务（主题创作 / 资料分析）。"""
+    """新建任务。"""
     record = repository.create(payload.kind.value, payload.title)
     return Task.from_record(record)
 

@@ -95,7 +95,7 @@ def start_grilling_task(
     model_client: ModelClientDep,
     retrieval: RetrievalServiceDep,
 ) -> GrillingStartResponse:
-    """从一句话 / 一段描述发起主题创作，产出第一轮前沿问题集。"""
+    """从一句话 / 一段描述发起思考收敛，产出第一轮前沿问题集。"""
     task_record = task_repository.create("creation", _derive_title(payload.idea))
 
     # 工单 #46：单份模型配置，model 名从读取器现解析（客户端本身每次调用也自解析）。
