@@ -64,7 +64,10 @@ class Generation(BaseModel):
     id: int
     task_id: int
     plan_id: int
-    format: GenerationFormat
+    # 读模型放宽：旧库迁移刻意保留 html / pptx / pdf 遗留行（见 database.py），
+    # 严格枚举会让一条旧行把整个成品列表打成 500，同任务正常 docx 也一起看不见；
+    # 未知格式原样回传，由前端兜底文案展示。写入端（GenerationRequest）仍是严格枚举。
+    format: GenerationFormat | str
     file_path: str
     template_used: str
     # 来源（正文成品 / 大纲导出）。这一列现在由后端给出，#18 收口文件名前缀时

@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from pathlib import Path
 
 from fakes import ScriptedModelClient
 from fastapi.testclient import TestClient
@@ -92,3 +94,53 @@ def test_default_request_still_produces_docx(
 
     assert response.status_code == 201
     assert response.json()["format"] == "docx"
+
+
+def test_legacy_format_row_still_lists_without_breaking_the_task(
+    client: TestClient, db_path: Path
+) -> None:
+    """旧库遗留的 `html` 成品行不得把整个列表打成 500：读模型原样回传，同任务 docx 照常可见。"""
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            "INSERT INTO tasks (id, kind, title, status, created_at, updated_at) "
+            "VALUES (1, 'creation', '旧任务', 'in_progress', "
+            "'2026-10-01T00:00:00+00:00', '2026-10-01T00:00:00+00:00')"
+        )
+        connection.execute(
+            "INSERT INTO plans (id, task_id, round_no, content_md, status) "
+            "VALUES (1, 1, 0, '# 方案', 'confirmed')"
+        )
+        # 迁移后的 CHECK 只收 docx / markdown：挂起 CHECK 塞入 html，
+        # 等价于工单 #45 迁移里「旧行原样保留」的产物。
+        connection.execute("PRAGMA ignore_check_constraints = ON")
+        connection.executemany(
+            "INSERT INTO generations (id, task_id, plan_id, format, file_path, "
+            "template_used, source, created_at) VALUES (?, 1, 1, ?, ?, ?, ?, ?)",
+            [
+                (
+                    1,
+                    "docx",
+                    "a.docx",
+                    "_builtin/minimal-default.docx",
+                    "outline",
+                    "2026-10-02T00:00:00+00:00",
+                ),
+                (2, "html", "a.html", "deck-theme:slate", "outline", "2026-10-03T00:00:00+00:00"),
+            ],
+        )
+        connection.execute("PRAGMA ignore_check_constraints = OFF")
+        connection.commit()
+
+    response = client.get("/api/tasks/1/generations")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    by_format = {item["format"]: item for item in body["items"]}
+    assert set(by_format) == {"docx", "html"}
+    legacy = by_format["html"]
+    assert legacy["file_path"] == "a.html"
+    assert legacy["template_used"] == "deck-theme:slate"
+    assert legacy["source"] == "outline"
+    assert legacy["source_label"] == "大纲导出"
+    assert legacy["created_at"] == "2026-10-03T00:00:00+00:00"

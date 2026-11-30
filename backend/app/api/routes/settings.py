@@ -76,15 +76,11 @@ def update_model_config(
 ) -> ModelConfigResponse:
     """保存非敏感三项到 settings 表；api_key 字段非空时写入凭据管理器。
 
-    env 命中的字段跳过不覆盖；`api_key=""` 表示删除已保存密钥。
+    只提交请求体里**显式出现**的字段（`exclude_unset`）：清除密钥时前端只发
+    `{api_key: ""}`，若不区分「未提供」与「空串」，base_url/model/embedding_model
+    会被连带清空。env 命中的字段跳过不覆盖；`api_key=""` 表示删除已保存密钥。
     """
-    reader.save(
-        {
-            "base_url": payload.base_url,
-            "model": payload.model,
-            "embedding_model": payload.embedding_model,
-        }
-    )
+    reader.save(payload.model_dump(exclude_unset=True))
     if payload.api_key is not None:
         key = payload.api_key.strip()
         try:

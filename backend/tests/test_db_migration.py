@@ -1,9 +1,10 @@
-"""旧库 CHECK 收窄与遗留表清理（工单 #45 / ADR-0007 决策 2 / 4 / 8）。
+"""旧库 CHECK 收窄与遗留表清理（工单 #45 / ADR-0007 决策 2 / 3 / 4 / 8）。
 
 `_narrow_generations_format_check` 沿用「新建 → COPY → 弃旧 → 改名」的重建先例：
 - 旧库遗留的 html / pptx / pdf 成品行**原样保留**（不做行级清理）；
 - 收窄后新写入只允许 docx 与 markdown（CHECK 拒绝旧格式）；
-- `page_plans` / `templates` 两张遗留表在启动建表时清除，不留孤儿表。
+- `page_plans` / `templates` / `summaries` / `summary_deliverables` 遗留表在启动建表时
+  清除，不留孤儿表（后两张是资料分析链路遗留，子表先删）。
 """
 
 from __future__ import annotations
@@ -63,6 +64,20 @@ def _build_legacy_db(db_path: Path) -> None:
                 is_default INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
+            -- 资料分析链路遗留（ADR-0007 决策 3）：summary_deliverables 引用 summaries，
+            -- 清理必须子表先删。
+            CREATE TABLE summaries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id INTEGER NOT NULL REFERENCES tasks(id),
+                content_md TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE summary_deliverables (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                summary_id INTEGER NOT NULL REFERENCES summaries(id),
+                format TEXT NOT NULL,
+                file_path TEXT NOT NULL
+            );
             INSERT INTO tasks (id, kind, title, created_at, updated_at)
                 VALUES (1, 'creation', '旧任务', '2026-10-01T00:00:00+00:00',
                         '2026-10-01T00:00:00+00:00');
@@ -92,6 +107,14 @@ def _build_legacy_db(db_path: Path) -> None:
         connection.execute(
             "INSERT INTO templates (id, name, format, is_default, created_at) "
             "VALUES (1, 'corp.docx', 'docx', 1, '2026-10-01T00:00:00+00:00')"
+        )
+        connection.execute(
+            "INSERT INTO summaries (id, task_id, content_md, created_at) "
+            "VALUES (1, 1, '旧分析摘要', '2026-10-01T00:00:00+00:00')"
+        )
+        connection.execute(
+            "INSERT INTO summary_deliverables (id, summary_id, format, file_path) "
+            "VALUES (1, 1, 'docx', 'legacy-summary.docx')"
         )
         connection.commit()
     finally:
@@ -141,6 +164,8 @@ def test_legacy_rows_survive_and_new_writes_are_narrowed(tmp_path: Path) -> None
         }
         assert "page_plans" not in names
         assert "templates" not in names
+        assert "summaries" not in names
+        assert "summary_deliverables" not in names
         assert "generations" in names
         connection.commit()
     finally:

@@ -172,6 +172,27 @@ def test_put_api_key_empty_string_deletes_key(client, app, key_store) -> None:
     assert key_store.api_key is None
 
 
+def test_put_clearing_key_keeps_other_saved_fields(client, key_store) -> None:
+    """清除密钥只发 `{api_key: ""}`：PUT 只保存请求体里显式出现的字段，不得顺带清空其余三项。"""
+    client.put(
+        "/api/settings/model",
+        json={
+            "base_url": "https://keep.example.com",
+            "model": "keep-model",
+            "embedding_model": "keep-embed",
+            "api_key": fake_key("keep"),
+        },
+    )
+
+    body = client.put("/api/settings/model", json={"api_key": ""}).json()
+
+    assert body["has_key"] is False
+    assert key_store.api_key is None
+    assert body["base_url"] == "https://keep.example.com"
+    assert body["model"] == "keep-model"
+    assert body["embedding_model"] == "keep-embed"
+
+
 def test_put_key_when_keyring_unavailable_is_409(client, app, db_path) -> None:
     """keyring 不可用：返回可读错误提示改用 .env，绝不吞成保存成功。"""
     from app.api.deps import get_key_store

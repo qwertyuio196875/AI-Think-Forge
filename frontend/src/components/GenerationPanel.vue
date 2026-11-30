@@ -237,7 +237,9 @@ function baseName(p: string): string {
 /** 成品格式的中文标签（成品卡 tag 共用）。 */
 function formatLabel(g: Generation): string {
   if (g.format === 'docx') return 'Word'
-  return 'Markdown 大纲'
+  if (g.format === 'markdown') return 'Markdown 大纲'
+  // 旧库遗留格式（html / pptx / pdf）没有对应文案，直接显示格式名，不能误标成「Markdown 大纲」。
+  return g.format
 }
 
 function tplSource(name: string): string {

@@ -9,7 +9,8 @@ TB-0 落地 `tasks` 表最小集；TB-1 追加
 密钥字段刻意不存在于任何表——凭据只进系统凭据管理器。
 资料登记 / 文本分块 / 嵌入版本等字段由后续工单（含 v1.1 RAG 预留）追加。
 ADR-0007 决策 2 / 4 / 8（工单 #45）：演示文稿与模板管理切除，成品只收
-docx 与 markdown 两种格式；`page_plans`、`templates` 两表随功能删除。
+docx 与 markdown 两种格式；`page_plans`、`templates` 两表随功能删除；
+资料分析链路（决策 3）遗留的 `summaries`、`summary_deliverables` 同样在启动时清除。
 """
 
 from __future__ import annotations
@@ -307,6 +308,11 @@ CREATE INDEX IF NOT EXISTS idx_fill_tasks_task ON fill_tasks (task_id, id);
 -- 不给死功能留孤儿表。
 DROP TABLE IF EXISTS page_plans;
 DROP TABLE IF EXISTS templates;
+-- ADR-0007 决策 3 / 规格 US15（工单 #45）：资料分析链路移除后 `summaries` 不再建
+-- （见 knowledge_repository 头注），旧库遗留的这两张同样清掉；summary_deliverables
+-- 引用 summaries，子表必须先删。
+DROP TABLE IF EXISTS summary_deliverables;
+DROP TABLE IF EXISTS summaries;
 """
 
 

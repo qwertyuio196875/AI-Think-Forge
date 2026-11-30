@@ -423,12 +423,13 @@ export function generateDeliverable(
 /** 成品格式（ADR-0007 决策 2：Word 与 Markdown 大纲）。 */
 export type GenerationFormat = 'docx' | 'markdown'
 
-/** 生成记录（GET 列表项的字段集）。 */
+/** 生成记录（GET 列表项的字段集）。旧库遗留的 html / pptx / pdf 行会原样回传，
+ *  读取端格式不做枚举收窄（与后端 Generation 读模型一致）。 */
 export interface Generation {
   id: number
   task_id: number
   plan_id: number
-  format: GenerationFormat
+  format: GenerationFormat | string
   file_path: string
   template_used: string
   created_at: string
