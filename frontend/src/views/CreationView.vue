@@ -1,23 +1,10 @@
 <template>
   <section class="view creation" aria-label="思考收敛">
-    <!-- 视图页眉 -->
+    <!-- 视图页眉：只留任务名一行；「新任务」入口在顶栏（WorkbenchLayout） -->
     <header class="view-head">
       <div class="head-row">
-        <div class="head-title">
-          <h1>{{ isChat ? activeTask?.title || '思考收敛' : '思考收敛' }}</h1>
-          <p>{{ headSubtitle }}</p>
-        </div>
+        <h1>{{ isChat ? activeTask?.title || '思考收敛' : '思考收敛' }}</h1>
         <div class="head-actions">
-          <el-tag
-            v-if="statusChip"
-            size="small"
-            :type="statusChip.type"
-            effect="plain"
-            class="status-chip"
-          >
-            <i class="tf-dot" :class="statusChip.dot"></i>{{ statusChip.label }}
-          </el-tag>
-          <el-button :icon="Plus" @click="newTask">新任务</el-button>
           <el-button v-if="isChat" :icon="ArrowLeft" @click="backToList">任务列表</el-button>
           <el-button v-else :icon="Refresh" :loading="listState === 'loading'" @click="loadTasks">
             刷新
@@ -584,7 +571,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -594,7 +581,6 @@ import {
   EditPen,
   InfoFilled,
   Lock,
-  Plus,
   Promotion,
   Refresh,
   Select,
@@ -776,13 +762,6 @@ const askText = computed(() => {
   return '尚无进行中的拷问轮次'
 })
 
-const headSubtitle = computed(() => {
-  if (isChat.value && activeTask.value) {
-    return `创建于 ${formatDateTime(activeTask.value.created_at)} · 状态每轮自动保存，重启后可继续`
-  }
-  return '把模糊想法经拷问收敛为确认后的结构化方案，再生成成品'
-})
-
 /** 续作提示：只有种子、没有轮次时不能说「本轮已答」，要如实指向重试。 */
 const resumeLabel = computed(() => {
   if (!awaiting.value) return ''
@@ -797,20 +776,6 @@ const resumeHint = computed(() => {
     return '种子输入已保留；点下方「重试发起第一轮」重新生成前沿问题。'
   }
   return awaitingResumeHint(awaiting.value)
-})
-
-type ChipType = 'primary' | 'success' | 'info' | 'warning'
-const statusChip = computed<{ label: string; type: ChipType; dot: string } | null>(() => {
-  if (!isChat.value || !dialogue.value) return null
-  if (plan.value?.status === 'confirmed')
-    return { label: '已确认', type: 'success', dot: 'tf-dot--ok' }
-  if (plan.value) return { label: '已收敛 · 待确认', type: 'warning', dot: 'tf-dot--warn' }
-  if (openRound.value)
-    return { label: `拷问进行中 · 第 ${openRound.value.round_no} 轮`, type: 'primary', dot: 'tf-dot--run' }
-  const rs = dialogue.value.rounds
-  if (rs.length && rs.every((r) => r.frontier.length > 0 && r.answers.length >= r.frontier.length))
-    return { label: '已回答 · 待推进', type: 'info', dot: '' }
-  return null
 })
 
 const planSectioned = computed(() => (plan.value ? splitPlanSections(plan.value.content_md) : null))
@@ -1074,6 +1039,10 @@ async function newTask(): Promise<void> {
   ideaRef.value?.focus()
 }
 
+// 顶栏「新任务」在 WorkbenchLayout，用递增信号通知这里重置（布局是父组件，拿不到本组件的状态）。
+const newTaskSignal = inject<{ value: number } | null>('thinkforge:new-task', null)
+if (newTaskSignal) watch(newTaskSignal, () => void newTask())
+
 function ensureNotSkipped(qi: number): void {
   if (skippedQ.value.includes(qi)) skippedQ.value = skippedQ.value.filter((x) => x !== qi)
 }
@@ -1321,17 +1290,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* 页眉 */
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
-}
-.status-chip .tf-dot {
-  margin-right: 5px;
-}
-
 /* thread 内容 */
 .thread {
   flex: 1;

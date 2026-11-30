@@ -13,6 +13,18 @@
         <span>历史与知识库</span>
       </button>
 
+      <!-- 新任务：清空草稿并回到输入态（具体重置逻辑在 CreationView，经 provide/inject 触发） -->
+      <button
+        class="top-btn"
+        type="button"
+        title="新任务：回到列表并清空草稿、聚焦输入框"
+        aria-label="新任务"
+        @click="newTaskRequest()"
+      >
+        <el-icon><Plus /></el-icon>
+        <span>新任务</span>
+      </button>
+
       <div class="brand">
         <b>理清思路</b>
         <span>ThinkForge · 思考收敛工作台</span>
@@ -92,15 +104,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Close, Menu, Setting } from '@element-plus/icons-vue'
+import { Close, Menu, Plus, Setting } from '@element-plus/icons-vue'
 import { checkHealth } from '../api/client'
 import HistoryPanel from '../components/HistoryPanel.vue'
 import KnowledgePanel from '../components/KnowledgePanel.vue'
 import ModelConfigDialog from '../components/ModelConfigDialog.vue'
 
 const router = useRouter()
+
+// 顶栏「新任务」只发信号，重置逻辑仍归 CreationView（草稿、路由 query、输入焦点的所有者）。
+const newTaskSignal = ref(0)
+provide('thinkforge:new-task', newTaskSignal)
+
+function newTaskRequest(): void {
+  newTaskSignal.value += 1
+}
 
 const drawerOpen = ref(false)
 const panel = ref<'history' | 'knowledge'>('history')
@@ -168,34 +188,6 @@ onBeforeUnmount(() => {
   padding: 0 var(--sp-4);
   background: var(--bg-surface);
   border-bottom: 1px solid var(--line-1);
-}
-
-.top-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 var(--sp-2);
-  border: 1px solid var(--line-1);
-  border-radius: var(--r-sm);
-  background: var(--bg-surface);
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-}
-.top-btn:hover {
-  color: var(--brand-600);
-  border-color: var(--brand-200);
-  background: var(--brand-50);
-}
-.top-btn:focus-visible {
-  outline: 2px solid var(--brand-500);
-  outline-offset: 2px;
-}
-.top-btn.icon-only {
-  width: 32px;
-  justify-content: center;
-  padding: 0;
-  margin-left: auto;
 }
 
 .brand {
@@ -337,5 +329,53 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+@media (max-width: 760px) {
+  .brand span {
+    display: none;
+  }
+}
+</style>
+
+<!-- 顶栏按钮规格：顶栏在本组件内，scoped 即可覆盖 -->
+<style scoped>
+.top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-sm);
+  background: var(--bg-surface);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.top-btn:hover {
+  color: var(--brand-600);
+  border-color: var(--brand-200);
+  background: var(--brand-50);
+}
+.top-btn:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
+}
+.top-btn.icon-only {
+  width: 32px;
+  justify-content: center;
+  padding: 0;
+  margin-left: auto;
+}
+/* 窄屏：顶栏文字按钮收成纯图标（均带 aria-label/title），保证可点不溢出 */
+@media (max-width: 760px) {
+  .top-btn:not(.icon-only) {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+  .top-btn:not(.icon-only) > span {
+    display: none;
+  }
 }
 </style>

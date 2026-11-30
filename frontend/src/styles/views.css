@@ -12,34 +12,28 @@
   min-height: 0;
 }
 
-/* 页眉 */
+/* 页眉：紧凑一行，不再是独立面板（「新任务」入口已移至顶栏） */
 .view-head {
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--line-1);
-  padding: var(--sp-3) var(--sp-6) var(--sp-2);
+  flex: none;
+  padding: var(--sp-2) var(--sp-6) 0;
 }
 .head-row {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  flex-wrap: wrap;
-  padding-bottom: var(--sp-3);
 }
-.head-title {
+.view-head h1 {
+  margin: 0;
   min-width: 0;
-}
-.head-title h1 {
-  margin: 0;
-  font-size: var(--fs-2xl);
+  font-size: var(--fs-lg);
   font-weight: 600;
-}
-.head-title p {
-  margin: 0;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .head-actions {
   margin-left: auto;
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
