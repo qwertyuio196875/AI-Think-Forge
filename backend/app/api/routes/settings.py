@@ -29,10 +29,12 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/settings/model", tags=["settings"])
 
-# 连接测试的最小探针（沿用旧 provider 测试的 prompt），输出上限刻意小。
+# 连接测试的最小探针（沿用旧 provider 测试的 prompt）。
+# 输出上限不能太小：带推理过程的模型会把预算耗在思考上，16 个 token 会被判成
+# 「输出被截断」的假失败（真实联调时 qwen/deepseek 系列均复现）。
 CONNECTION_TEST_PROMPT = "ping"
-CONNECTION_TEST_MAX_TOKENS = 16
-CONNECTION_TEST_TIMEOUT_SECONDS = 15.0
+CONNECTION_TEST_MAX_TOKENS = 512
+CONNECTION_TEST_TIMEOUT_SECONDS = 30.0
 
 # 分类 -> 可读中文前缀（上游消息追加在后，帮助用户自行核对）。
 _CATEGORY_LABELS: dict[ConnectionCategory, str] = {

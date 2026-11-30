@@ -29,6 +29,10 @@ SEED_ROUND_NO = 0
 # 前沿问题从第 1 轮开始。
 FIRST_ROUND_NO = 1
 
+# 方案正文比单轮问答长得多，且带推理过程的模型会先花 token 思考：
+# 沿用客户端默认 4096 会在收敛那一步被判「输出被截断」（真实联调复现）。
+PLAN_MAX_TOKENS = 8192
+
 
 class AdvanceError(ValueError):
     """无法推进：没有可据以重算的上一轮问答。"""
@@ -166,7 +170,9 @@ def generate_plan(
     未定的推测只能落在方案「待确认事项」一节，绝不写成已定需求。
     """
     messages = render_plan_messages(known_input, rounds, determined, open_items)
-    content = complete_text(model_client, messages, model=model_name).strip()
+    content = complete_text(
+        model_client, messages, model=model_name, max_tokens=PLAN_MAX_TOKENS
+    ).strip()
     if not content:
         raise PlanGenerationError("模型未返回方案内容")
     return content
@@ -369,7 +375,9 @@ def revise_plan(
         derive_determined(rounds),
         open_item_repository.open_texts(task_id),
     )
-    content_md = complete_text(model_client, prompt, model=model_name).strip()
+    content_md = complete_text(
+        model_client, prompt, model=model_name, max_tokens=PLAN_MAX_TOKENS
+    ).strip()
     if not content_md:
         raise PlanGenerationError("模型未返回修订后的方案内容")
 
