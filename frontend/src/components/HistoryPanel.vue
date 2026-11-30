@@ -154,7 +154,7 @@ import { statusFromTask } from '../utils/resumeMeta'
 
 const emit = defineEmits<{ (e: 'open-task', id: number): void }>()
 
-type TabKey = 'in_progress' | 'completed' | 'trash'
+type TabKey = 'all' | 'in_progress' | 'completed' | 'trash'
 type State = 'loading' | 'ready' | 'error'
 
 const LIMIT = 20
@@ -166,7 +166,7 @@ const offset = ref(0)
 const state = ref<State>('loading')
 const errorText = ref('')
 
-const tab = ref<TabKey>('in_progress')
+const tab = ref<TabKey>('all')
 const search = ref('')
 const busyId = ref<number | null>(null)
 
@@ -176,6 +176,7 @@ const impact = ref<DeletionImpact | null>(null)
 const deleteTarget = ref<HistoryItem | null>(null)
 
 const tabs: { key: TabKey; label: string }[] = [
+  { key: 'all', label: '全部' },
   { key: 'in_progress', label: '进行中' },
   { key: 'completed', label: '已完成' },
   { key: 'trash', label: '回收站' }
@@ -193,8 +194,9 @@ const curPage = computed(() => Math.floor(offset.value / limit.value) + 1)
 const emptyTitle = computed(() => {
   if (search.value.trim()) return '没有匹配的任务'
   if (tab.value === 'trash') return '回收站为空'
+  if (tab.value === 'in_progress') return '没有进行中的任务'
   if (tab.value === 'completed') return '没有已完成的任务'
-  return '没有进行中的任务'
+  return '还没有任务'
 })
 const emptyText = computed(() => {
   if (tab.value === 'trash') return '删除的任务在这里留痕；对话与方案仍保留，可随时回看。'
@@ -226,6 +228,7 @@ async function load(): Promise<void> {
 
 function queryFor(t: TabKey): { status?: TaskStatus } {
   if (t === 'trash') return { status: 'deleted' }
+  if (t === 'all') return {}
   return { status: t }
 }
 
