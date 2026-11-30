@@ -58,6 +58,15 @@ def test_previous_prompt_version_is_kept() -> None:
     assert "why" not in v1  # v1 的输出契约尚无该字段
 
 
+def test_extra_closing_brace_after_complete_json_is_tolerated() -> None:
+    """模型偶发在完整 JSON 后多写一个 `}`：这是完整问题集，不该判成解析失败。"""
+    raw = _frontier_json(("目标", "这份内容写给谁？", "新员工")) + "\n}"
+
+    questions = parse_frontier(raw)
+
+    assert [question.title for question in questions] == ["目标"]
+
+
 def test_truncated_frontier_json_reports_truncation_hint() -> None:
     """输出被长度上限截断时，错误文案提示截断而不是只报 JSON 语法错。"""
     raw = (
