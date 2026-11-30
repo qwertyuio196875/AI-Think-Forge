@@ -1,10 +1,10 @@
 <template>
-  <section class="view creation" aria-label="主题创作">
+  <section class="view creation" aria-label="思考收敛">
     <!-- 视图页眉 -->
     <header class="view-head">
       <div class="head-row">
         <div class="head-title">
-          <h1>{{ isChat ? activeTask?.title || '主题创作' : '主题创作' }}</h1>
+          <h1>{{ isChat ? activeTask?.title || '思考收敛' : '思考收敛' }}</h1>
           <p>{{ headSubtitle }}</p>
         </div>
         <div class="head-actions">
@@ -34,14 +34,14 @@
           <div class="note info start-hint">
             <el-icon class="ico"><EditPen /></el-icon>
             <div class="note-body">
-              <b>用一句话或一段描述发起主题创作</b>
+              <b>用一句话或一段描述发起任务</b>
               <span>在下方输入框写下想法并发送，系统会产出第一轮「前沿」问题；也可点选下方已有任务继续拷问。</span>
             </div>
           </div>
 
           <section class="card">
             <div class="card-head">
-              <h3>主题创作任务</h3>
+              <h3>思考收敛任务</h3>
               <span class="sub">状态每轮自动保存，重启后可继续</span>
               <span v-if="listState === 'ready'" class="right small muted">{{ items.length }} 条</span>
             </div>
@@ -59,7 +59,7 @@
               </div>
               <div v-else-if="items.length === 0" class="empty">
                 <el-icon class="ico-lg"><EditPen /></el-icon>
-                <b>还没有创作任务</b>
+                <b>还没有任务</b>
                 <p>在下方输入框写下想法并发送即可发起第一轮拷问。</p>
               </div>
               <ul v-else class="task-list">
@@ -535,7 +535,7 @@
             class="pill-input"
             v-model="idea"
             rows="1"
-            placeholder="用一句话或一段描述发起主题创作…（Enter 发送 · Shift + Enter 换行）"
+            placeholder="用一句话或一段描述发起任务…（Enter 发送 · Shift + Enter 换行）"
             @keydown.enter.exact.prevent="startIdea"
           ></textarea>
           <textarea
@@ -585,7 +585,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   ArrowLeft,
@@ -649,6 +649,7 @@ type ListState = 'loading' | 'ready' | 'error'
 type ChatState = 'loading' | 'ready' | 'error'
 
 const route = useRoute()
+const router = useRouter()
 
 const items = ref<Task[]>([])
 const listState = ref<ListState>('loading')
@@ -834,7 +835,7 @@ const generationHint = computed(() => {
       ? `仍有 ${openItemCount.value} 项待确认事项未处置；处置并确认后才会进入生成`
       : '确认前不会生成任何成品；方案的修改通过上方「继续对话修订方案」进行'
   if (openItemCount.value > 0) return `仍有 ${openItemCount.value} 项待确认事项未处置 · 生成闸门关闭`
-  return '方案已确认 · 可在下方「生成面板」产出 Word 或单文件 HTML 演示成品'
+  return '方案已确认 · 可在下方「生成面板」产出 Word 正文或 Markdown 大纲'
 })
 
 const panelLocked = computed(
@@ -905,8 +906,8 @@ async function loadTasks(): Promise<void> {
   listState.value = 'loading'
   try {
     const res = await listTasks({ kind: 'creation' })
-    // 软删除任务只在历史页回收站出现：/tasks 保留全部状态的通用语义不动，
-    // 这里只收敛创作页列表的展示；?task= 深链与删除后跳转不受影响。
+    // 软删除任务只在抽屉的回收站出现：/tasks 保留全部状态的通用语义不动，
+    // 这里只收敛工作台列表的展示；?task= 深链与删除后跳转不受影响。
     items.value = res.items.filter((t) => t.status !== 'deleted')
     listState.value = 'ready'
   } catch (err) {
@@ -1033,7 +1034,13 @@ async function fetchPlan(taskId: number): Promise<Plan | null> {
   }
 }
 
+/** 退出任务时清掉 ?task，否则再从抽屉打开同一任务时 watch 不触发。 */
+function clearTaskQuery(): void {
+  if (route.query.task !== undefined) void router.replace({ path: '/', query: {} })
+}
+
 function backToList(): void {
+  clearTaskQuery()
   view.value = 'list'
   activeTask.value = null
   dialogue.value = null
@@ -1050,6 +1057,7 @@ function backToList(): void {
 }
 
 async function newTask(): Promise<void> {
+  clearTaskQuery()
   view.value = 'list'
   activeTask.value = null
   dialogue.value = null
@@ -1297,7 +1305,7 @@ function taskIdFromQuery(): number | null {
   return Number.isFinite(id) && id > 0 ? id : null
 }
 
-// 进入本页时：带 ?task=id（来自历史页 / 左栏「最近任务」）→ 直接续作；否则显示任务列表。
+// 进入工作台时：带 ?task=id（来自抽屉历史）→ 直接续作；否则显示任务列表。
 watch(
   () => route.query.task,
   () => {

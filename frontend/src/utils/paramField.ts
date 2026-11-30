@@ -103,7 +103,7 @@ export function describeParamValue(
   return { mode: 'custom', preset: null, text: String(value) }
 }
 
-/* ---------- 展示文案：组件只负责渲染，不在模板里拼字符串 ---------- */
+/* ---------- 展示文案：组件只负责渲染，不在渲染层拼字符串 ---------- */
 
 /**
  * 常驻说明（不是报错）：把「档位 / 自定义 / 上下界 / 不自动改边界值」一次讲清。

@@ -1,6 +1,6 @@
 /**
  * 任务展示辅助：把后端状态 / 类型映射为术语表词汇与状态点样式。
- * 命名遵循 GLOSSARY.md（主题创作 / 任务 / 方案确认 / 成品）。
+ * 命名遵循 GLOSSARY.md（思考收敛 / 任务 / 方案确认 / 成品）。
  * v1 后端 status 为自由字符串，这里对已知值取中文，未知值原样回退。
  */
 import type { TaskKind, TaskStatus } from '../api/client'
@@ -21,14 +21,14 @@ export function statusLabel(status: TaskStatus): string {
   return STATUS_LABELS[status] ?? status
 }
 
-/** 返回状态修饰类（基础类 tf-dot 由模板静态给出）。草稿等默认返回空串。 */
+/** 返回状态修饰类（基础类 tf-dot 由静态样式给出）。草稿等默认返回空串。 */
 export function statusDotClass(status: TaskStatus): string {
   return STATUS_DOT[status] ?? ''
 }
 
 export function kindLabel(kind: TaskKind): string {
-  // 任务类型只剩主题创作（ADR-0007）；旧库遗留的 analysis 行原样显示库值，不复活旧文案。
-  return kind === 'creation' ? '主题创作' : kind
+  // 任务类型只剩思考收敛（ADR-0007）；旧库遗留的 analysis 行原样显示库值。
+  return kind === 'creation' ? '思考收敛' : kind
 }
 
 /** ISO 时间 → 「10 月 19 日 14:58」；解析失败原样返回。 */

@@ -101,7 +101,7 @@ export function renderMarkdown(md: string): string {
 }
 
 /**
- * 按 Markdown 标题把方案正文切成若干 `.fld` 区块（标题真实来自内容，不套固定模板）。
+ * 按 Markdown 标题把方案正文切成若干 `.fld` 区块（标题真实来自内容，不套固定样式）。
  * 首个独立的 `# `（在所有小节之前）视为文档标题，其余标题（任意层级）各自成节。
  */
 export function splitPlanSections(md: string): PlanDocument {

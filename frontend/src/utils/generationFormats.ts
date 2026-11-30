@@ -3,7 +3,7 @@
  *
  * 组件 `GenerationPanel.vue` 的格式选择卡与生成按钮文案都读这一份，避免各处
  * 硬编码：「哪些格式可选」「每种格式的一句话说明」。ADR-0007 决策 2 / 4 起
- * 成品只收 Word 与 Markdown 大纲两种，演示文稿（html / pptx / pdf）已切除。
+ * 成品只收 Word 与 Markdown 大纲两种（html / pptx / pdf 已随 ADR-0007 切除）。
  */
 
 import type { GenerationFormat } from '../api/client'
@@ -23,12 +23,12 @@ export function formatOptions(): GenerationFormatOption[] {
     {
       format: 'docx',
       title: 'Word 文档',
-      desc: '按内置默认模板写入并回读校验；产出 .docx'
+      desc: '按内置默认排版写入并回读校验；产出 .docx'
     },
     {
       format: 'markdown',
       title: 'Markdown 大纲',
-      desc: '方案正文原样落成 .md（outline- 前缀），不调模型、不走模板'
+      desc: '方案正文原样落成 .md（outline- 前缀），不调模型、不套排版'
     }
   ]
 }

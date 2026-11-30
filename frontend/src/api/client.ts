@@ -53,7 +53,7 @@ export function isApiStatus(error: unknown, status: number): boolean {
    权威来源：TB-0 工单「后端 API 契约」。业务字段随后续工单扩展。
    ============================================================ */
 
-/** 任务类型：主题创作（ADR-0007 起资料分析不再是任务类型）。 */
+/** 任务类型：思考收敛（ADR-0007 起只剩这一种）。 */
 export type TaskKind = 'creation'
 
 /**
@@ -238,7 +238,7 @@ export interface CitationCard {
   seq: number
   /** 相关度（0–1）。 */
   similarity: number
-  /** 段落号；PDF / PPT 类资料可能为空（用页 / 幻灯片定位）。 */
+  /** 段落号；无明确段落时可能为空（依赖 locator_label 定位）。 */
   paragraph: number | null
   /** 可读定位标签，前端直接显示，不自己拼。 */
   locator_label: string
@@ -320,7 +320,7 @@ export interface GrillingStartResponse {
 }
 
 /**
- * 发起主题创作：POST /api/grilling/tasks（一句话 / 一段描述 → 第一轮前沿）。
+ * 发起思考收敛任务：POST /api/grilling/tasks（一句话 / 一段描述 → 第一轮前沿）。
  */
 export function startGrillingTask(idea: string): Promise<GrillingStartResponse> {
   return request<GrillingStartResponse>('/grilling/tasks', {
@@ -398,7 +398,7 @@ export function confirmPlan(taskId: number): Promise<Plan> {
 /**
  * 请求生成成品：POST /api/tasks/{id}/generations。
  * 服务端硬闸门：无方案 / 未确认 / 有未处置待确认事项 → 409；
- * 格式只收 `docx` 与 `markdown`（ADR-0007 决策 2：演示文稿 / PDF 已切除），
+ * 格式只收 `docx` 与 `markdown`（ADR-0007 决策 2），
  * 其它取值 → 422；完整性检查未过 → 500 且产物已丢弃。通过后 201 + 记录 + 产物元数据。
  */
 export function generateDeliverable(
@@ -417,7 +417,7 @@ export function generateDeliverable(
    成品（generation）TB-5 · ADR-0007 收口
    权威来源：backend/app/models/generation.py、routes/{generations,deliverables}.py
    术语：成品 / 大纲导出（outline- 前缀）/ 正文成品（body- 前缀）。
-   模板管理 / 页面规划 / 演示主题已随 ADR-0007 切除。
+   排版管理 / 页面规划等旧能力已随 ADR-0007 切除。
    ============================================================ */
 
 /** 成品格式（ADR-0007 决策 2：Word 与 Markdown 大纲）。 */
@@ -449,7 +449,7 @@ export interface GenerationListResponse {
   total: number
 }
 
-/** 生成请求：格式（缺省 `docx`）。模板 / 主题参数已随 ADR-0007 切除。 */
+/** 生成请求：格式（缺省 `docx`）。旧的可选排版参数已随 ADR-0007 切除。 */
 export interface GenerationRequest {
   format?: GenerationFormat
 }

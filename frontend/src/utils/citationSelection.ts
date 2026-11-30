@@ -36,7 +36,7 @@ export function initCopies(frontier: readonly QuestionWithCitations[]): Citation
   return copies
 }
 
-/** 取某题的副本清单；无引用返回空数组（模板 v-for 直接可用）。 */
+/** 取某题的副本清单；无引用返回空数组（渲染层 v-for 直接可用）。 */
 export function copiesOfQuestion(copies: CitationCopies, qi: number): readonly CitationLike[] {
   return copies[qi] ?? []
 }
@@ -45,7 +45,7 @@ export function copiesOfQuestion(copies: CitationCopies, qi: number): readonly C
  * 勾上 / 取消某题下某个片段，返回新状态。
  *
  * 不存在的题、或该编号本来就是这个状态时返回原引用：
- * 避免模板里一次无变化的赋值触发整轮卡片重渲染。
+ * 避免渲染层一次无变化的赋值触发整轮卡片重渲染。
  */
 export function withAdopted(
   copies: CitationCopies,

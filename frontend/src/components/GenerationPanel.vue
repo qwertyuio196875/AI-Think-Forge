@@ -124,7 +124,7 @@
               </div>
 
               <dl class="art-kv">
-                <dt>{{ g.format === 'docx' ? '实际所用模板' : '模板' }}</dt>
+                <dt>{{ g.format === 'docx' ? '实际所用排版样式' : '排版样式' }}</dt>
                 <dd>
                   {{ g.format === 'docx' ? g.template_used : '无（纯文本）' }}
                   <span v-if="g.format === 'docx'" class="muted">（{{ tplSource(g.template_used) }}）</span>
@@ -137,9 +137,9 @@
                 <template v-if="g.format === 'docx' && meta(g)">
                   <dt>样式映射</dt>
                   <dd>
-                    <span v-if="meta(g)!.template_style_applied" class="ok-t">已套用模板样式</span>
+                    <span v-if="meta(g)!.template_style_applied" class="ok-t">已套用内置排版样式</span>
                     <span v-else class="warn-t">
-                      模板缺样式，已回退（加粗/字号/前缀），缺失：{{ meta(g)!.missing_styles.join('、') || '—' }}
+                      排版样式缺失，已回退（加粗/字号/前缀），缺失：{{ meta(g)!.missing_styles.join('、') || '—' }}
                     </span>
                   </dd>
                 </template>
@@ -209,7 +209,7 @@ const format = ref<GenerationFormat>('docx')
 const generations = ref<Generation[]>([])
 const metaById = ref<Record<number, GenerationResponse>>({})
 const generating = ref(false)
-/** 仅导出大纲中（工单 #9）：与「生成」并发互斥，见模板按钮的 disabled 绑定。 */
+/** 仅导出大纲中（工单 #9）：与「生成」并发互斥，见导出按钮的 disabled 绑定。 */
 const outlineExporting = ref(false)
 const viewerLoading = ref(false)
 const genError = ref('')
@@ -241,7 +241,7 @@ function formatLabel(g: Generation): string {
 }
 
 function tplSource(name: string): string {
-  if (name.startsWith('_builtin/')) return '内置默认模板'
+  if (name.startsWith('_builtin/')) return '内置默认排版'
   return name
 }
 
@@ -360,7 +360,7 @@ function refresh(): void {
   }
 }
 
-// 切换任务时刷新成品列表（模板选择已随 ADR-0007 切除，无临时选择需要清理）。
+// 切换任务时刷新成品列表（排版选项已随 ADR-0007 切除，无临时选择需要清理）。
 watch(() => props.taskId, () => {
   refresh()
 })
