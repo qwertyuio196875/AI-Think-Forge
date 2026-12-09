@@ -1,4 +1,4 @@
-# 理清思路（ThinkForge）
+# AI-Think-Forge（理清思路）
 
 **把一句模糊的想法，打磨成一份可交付的成品。**
 
@@ -9,13 +9,27 @@
 ![Frontend tests](https://img.shields.io/badge/frontend_tests-116-2EA043)
 ![Status](https://img.shields.io/badge/status-v1.2-0B7285)
 
-理清思路（ThinkForge）是一个运行在 Windows 单机上的 AI 思考收敛工具。
+AI-Think-Forge（理清思路）是一个运行在 Windows 单机上的 AI 思考收敛工具。
 
 大多数 AI 写作工具从一句话直接跳到成品；理清思路把中间那一步——**把需求问清楚**——做成可检查、可修改、可复现的流程：拷问式对话收敛需求 → 结构化方案 → 显式确认 → 逐章写作 → Word / Markdown。
 
 整个应用只有一个工作台页面：顶栏的「历史与知识库」打开左抽屉、「新任务」随时另起一个任务，右上齿轮是模型配置；主区是一条主链路（拷问 → 方案确认 → 填充 → 导出）。任务、对话、方案与章节落本地 SQLite，上传资料与成品落 `data/`。模型配置只有一份（OpenAI 兼容），密钥存系统凭据管理器或 `.env`，不写数据库。
 
 > 唯一的外发通道是模型与嵌入调用：提示词和待索引文本会发送给所配置的服务商。除此之外不联网。
+
+## 界面
+
+![工作台：任务列表与一句话发起](docs/screenshots/workbench.jpg)
+
+*工作台：一个页面装下任务列表、当前进展与一句话发起。*
+
+![拷问对话：每轮前沿问题与推荐答案](docs/screenshots/grilling-rounds.jpg)
+
+*拷问对话：每轮只问当前能问的问题，每题附推荐答案；轮次可折叠复查。*
+
+![历史与知识库抽屉](docs/screenshots/history-drawer.jpg)
+
+*历史与知识库：全部任务、进行中、已完成与回收站都在左抽屉，不跳页。*
 
 ## 核心能力
 
@@ -51,6 +65,24 @@ flowchart LR
 4. 选「填充为正文」逐章写，或「仅导出大纲」先拿文件。
 5. 选格式（Word / Markdown）下载成品；不跳页、不换入口。
 
+完整交互架构图：[ThinkForge 整体架构图](docs/thinkforge-architecture.html)——17 个组件、23 条关系，可缩放、点击查看源码行号。
+
+## 工程亮点与设计取舍
+
+这个项目刻意做成「一条主链路讲得透」，而不是功能广。下面几条是简历里会写到的点，以及各自付出的代价。
+
+| 亮点 | 做法 | 换来的取舍 |
+| --- | --- | --- |
+| 拷问规则移植进仓库 | 拷问规则与提示词资产是仓库里的可版本化文件，由 LangGraph 状态机驱动，不调外部 Agent CLI、不依赖技能包 | 问题质量的上限取决于规则资产的维护，不靠模型自由发挥；换来的是流程可测、可回放 |
+| 方案显式确认当闸门 | 未处置的待确认事项会同时拦住方案确认与正文生成，模型推测不得直接进成品 | 用户必须多点一次「确认」，步骤变长；换来的是生成前有一个人能负责的检查点 |
+| 轻量级本地 RAG | 分块复用同一套参数，向量存 SQLite、numpy 暴力余弦，零新增依赖零外部服务；嵌入不可用时降级二元组关键词检索并明示降级 | 语料规模上万块后才需要换 ANN 与分词器；换来的是安装即用、检索链路能整条讲清 |
+| 引用可撤销 | 检索命中以折叠卡片给出文件名、段落号与相关性，默认全选、逐条可取消，成品只列实际使用的来源 | 多一层交互；换来的是「模型把自己的检索结果当用户观点写进正文」这个风险有闸门 |
+| 字数预算分摊到章 | 各章字数之和恒等于目标字数，±15% 偏差只对最短章重试一次，可中断、续写、单章重写 | 串行逐章比一次长文生成慢；换来的是长文可控、断点可续、超长不失控 |
+| 主动收口而不是堆功能 | 砍掉 PPT、PDF、资料分析链路与多供应商路由，交付只留 Word 与 Markdown，不再下载 Chromium（见 ADR-0007） | 失去了「能出 PPT / PDF」的卖点，被问到时须能说明是主动收口；换来的是单屏一条主链路能讲透 |
+| 测试接缝放在 HTTP 边界 | 进程内客户端驱动 API，不起真实端口、不联网、不开浏览器；模型与嵌入都是 fake | 不覆盖真实模型输出的语义质量，由人工看证据链验收；换来的是全量测试零花费、可离线重复跑 |
+
+边界也一并收窄：只监听 `127.0.0.1`、只跑 Windows 单机、单人使用，知识库只收 `.md` / `.txt` / `.docx`，不做 OCR。
+
 ## 快速开始
 
 ### 环境
@@ -69,10 +101,7 @@ git clone https://github.com/qwertyuio196875/AI-Think-Forge.git
 cd AI-Think-Forge
 
 python -m venv backend\.venv
-backend\.venv\Scripts\python.exe -m pip install `
-  fastapi "uvicorn[standard]" pydantic httpx keyring langgraph `
-  python-docx charset-normalizer markdown-it-py python-multipart numpy `
-  pytest ruff
+backend\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 
 cd frontend
 npm install
@@ -80,7 +109,7 @@ npm run build
 cd ..
 ```
 
-> 依赖的唯一来源是根目录 `pyproject.toml`；上面的命令与它保持一致，不另设 `requirements.txt`。不装 Chromium，也没有 PDF / PPT 渲染依赖。
+> 依赖的唯一来源是根目录 `pyproject.toml`；`-e ".[dev]"` 一次装齐运行时依赖与 `pytest` / `ruff`，不另设 `requirements.txt`。不装 Chromium，也没有 PDF / PPT 渲染依赖。
 
 ### 启动
 
@@ -154,6 +183,7 @@ frontend/
 docs/
   adr/            # 架构决策记录 0001–0007
   agents/         # issue 跟踪、分诊标签、领域文档约定
+  screenshots/    # README 引用的运行界面截图
 fixtures/         # 中文语料与分块夹具
 data/             # 运行时数据（gitignored）
 templates/        # 运行时生成的内置 Word 排版模板（gitignored）
@@ -215,9 +245,3 @@ backend\.venv\Scripts\python.exe backend\scripts\smoke_closeout.py --self-check
 - [docs/adr/](docs/adr/)：架构决策记录 0001–0007，含被取代的旧结论与原因；0007 记录了本次收口的全部取舍。
 - [docs/agents/](docs/agents/)：issue 跟踪、分诊标签与领域文档约定。
 
-## 路线图
-
-- **v1.0**：拷问闭环、历史与续作。
-- **v1.1**：填充正文与字数控制、知识库与最小版 RAG。
-- **v1.2（当前）**：收口为「理清思路」——切除演示文稿、资料分析与多供应商配置，单工作台、单一模型配置、只出 Word 与 Markdown。
-- **下一步**：方案直接编辑 → 可执行打包 → 引用溯源细化。

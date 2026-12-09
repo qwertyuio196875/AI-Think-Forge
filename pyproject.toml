@@ -3,6 +3,11 @@
 # 依赖只在此处记录，不另建 requirements.txt，避免两套并存。
 # 运行时依赖在 [project].dependencies，开发/测试依赖在 [project.optional-dependencies].dev。
 
+[build-system]
+# 让 `pip install -e .` 能装上 backend/app（应用包不在仓库根，需显式告知 setuptools）。
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "thinkforge"
 version = "0.1.0"
@@ -38,6 +43,11 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.7",
 ]
+
+[tool.setuptools.packages.find]
+# 应用包是 backend/app，不在仓库根，必须显式指明搜索目录，否则 setuptools 自动发现会失败。
+where = ["backend"]
+include = ["app*"]
 
 [tool.pytest.ini_options]
 # 让 `import app.*` 可用：把 backend/ 加入导入路径，测试可从仓库根直接运行。
