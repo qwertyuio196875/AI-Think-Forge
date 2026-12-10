@@ -69,7 +69,6 @@ flowchart LR
 
 ## 工程亮点与设计取舍
 
-这个项目刻意做成「一条主链路讲得透」，而不是功能广。下面几条是简历里会写到的点，以及各自付出的代价。
 
 | 亮点 | 做法 | 换来的取舍 |
 | --- | --- | --- |
@@ -239,9 +238,5 @@ backend\.venv\Scripts\python.exe backend\scripts\smoke_closeout.py --self-check
 - 不做 OCR：扫描件与纯图片没有文本层，入库时明确标为「索引失败」并给出原因，不猜内容。
 - 首次使用真实 Key 前，建议先点一次模型配置里的「连接测试」。
 
-## 文档与决策
 
-- [GLOSSARY.md](GLOSSARY.md)：领域术语表（权威口径）。
-- [docs/adr/](docs/adr/)：架构决策记录 0001–0007，含被取代的旧结论与原因；0007 记录了本次收口的全部取舍。
-- [docs/agents/](docs/agents/)：issue 跟踪、分诊标签与领域文档约定。
 
