@@ -1261,7 +1261,7 @@ function describeFlowError(err: unknown, action: string): string {
   const detail = err instanceof ApiHttpError ? err.detail : ''
   if (isApiStatus(err, 502))
     return detail || '模型无法产出可用内容（前沿 / 方案 / 修订解析失败），请稍后重试或检查模型配置'
-  if (isApiStatus(err, 501)) return '方案已确认，但成品生成管线由 TB-5 / TB-6 落地'
+  if (isApiStatus(err, 501)) return '该成品格式不支持，可改选 Word 正文或 Markdown 大纲'
   if (isApiStatus(err, 422)) return detail || '请求被拒绝：回答数量与问题数量不一致，或处置状态不合法'
   if (isApiStatus(err, 404)) return detail || '对应的轮次 / 方案 / 待确认事项不存在'
   if (isApiStatus(err, 409)) return detail || '生成闸门未放行：方案未确认或仍有未处置的待确认事项'

@@ -51,7 +51,7 @@ export function awaitingResumeHint(a: ResumeNext): string {
     case 'plan_confirm':
       return '处置完待确认事项后，在方案卡下方确认。'
     case 'generation':
-      return '方案已确认；成品生成由 TB-5 / TB-6 落地，此处不提供可用假象。'
+      return '方案已确认，在方案卡下方选择格式生成成品。'
     case 'completed':
       return '任务已完成，可回看对话与方案。'
     case 'deleted':
